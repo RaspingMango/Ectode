@@ -69,3 +69,4 @@ export function getColorContrastRatio(fgHex: string, bgHex: string): number {
   const dark = Math.min(l1, l2);
   return (bright + 0.05) / (dark + 0.05);
 }
+

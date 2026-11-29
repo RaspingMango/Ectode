@@ -24,6 +24,7 @@ import {
   resolveSafeCodeFormat,
 } from '../utils/qrLogic';
 import { generateQrDataUrl } from '../utils/qrRenderer';
+import { getQrStyleCacheKey } from '../utils/qrStyle';
 import { playTapSound, triggerHaptic } from '../utils/audio';
 import { Language, TRANSLATIONS, getIntlLocale, getLocalizedFolderName } from '../utils/i18n';
 import { ThemeMode } from '../utils/theme';
@@ -99,15 +100,15 @@ export function GalleryView({
   useEffect(() => {
     items.forEach((item) => {
       const format = resolveSafeCodeFormat(item.rawContent, item.codeFormat || 'QR_CODE');
-      const fgColor = item.style?.fgColor || '#000000';
-      const bgColor = item.style?.bgColor || '#ffffff';
-      const cacheKey = `${item.id}|${item.rawContent}|${format}|${fgColor}|${bgColor}`;
+      const styleKey = getQrStyleCacheKey(item.style);
+      const cacheKey = `${item.id}|${item.rawContent}|${format}|${styleKey}`;
       if (!generatedKeysRef.current.has(cacheKey)) {
         generatedKeysRef.current.add(cacheKey);
         generateQrDataUrl(item.rawContent, {
-          fgColor,
-          bgColor,
-          ecc: 'M',
+          ...(item.style || {}),
+          fgColor: item.style?.fgColor || '#000000',
+          bgColor: item.style?.bgColor || '#ffffff',
+          ecc: item.style?.ecc || 'M',
           margin: 1,
           width: 160,
           codeFormat: format,
@@ -225,9 +226,12 @@ export function GalleryView({
         </div>
       </div>
 
-      {/* Material You 3 Filter Chips (Horizontal Scroll) + Pinned Folder Management Controls */}
+      {/* Material You 3 Filter Chips (Horizontal Scroll) + Pinned Folder Management Control */}
       <div className="flex items-center gap-2">
-        <div className="flex-1 min-w-0 flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none">
+        <div
+          data-testid="folder-chips-scroll"
+          className="flex-1 min-w-0 flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none"
+        >
           {/* 'All' chip */}
           <button
             onClick={() => {
@@ -307,19 +311,16 @@ export function GalleryView({
               </button>
             );
           })}
-        </div>
 
-        {/* Pinned Folder Actions: Icon-only circles on mobile portrait, icon + label on sm+ */}
-        <div className={`flex items-center gap-1.5 shrink-0 pb-1 pl-2 border-l ${
-          isDark ? 'border-white/[0.08]' : 'border-black/[0.08]'
-        }`}>
+          {/* New Folder chip placed as the last item in the scrollable folder strip */}
           <button
             type="button"
+            data-testid="new-folder-chip"
             onClick={() => {
               playTapSound();
               onOpenCreateFolder();
             }}
-            className={`h-8 w-8 sm:w-auto px-0 sm:px-3 rounded-full text-xs font-semibold whitespace-nowrap border border-dashed transition-colors flex items-center justify-center sm:gap-1.5 shrink-0 ${
+            className={`px-4 py-2 rounded-full text-xs font-semibold whitespace-nowrap border border-dashed transition-colors flex items-center gap-1.5 shrink-0 ${
               isDark
                 ? 'bg-[#1e1f23] border-[#a8f09b]/50 text-[#a8f09b] hover:bg-[#a8f09b]/10'
                 : 'bg-white border-[#2e6c31]/50 text-[#2e6c31] hover:bg-[#2e6c31]/10'
@@ -327,10 +328,18 @@ export function GalleryView({
             aria-label={t.newFolderChip}
             title={t.newFolderChip}
           >
-            <Plus className="w-4 h-4 sm:w-3.5 sm:h-3.5 shrink-0" />
-            <span className="hidden sm:inline">{t.newFolderChip}</span>
+            <Plus className="w-3.5 h-3.5 shrink-0" />
+            <span>{t.newFolderChip}</span>
           </button>
+        </div>
 
+        {/* Pinned Manage Folders action */}
+        <div
+          data-testid="pinned-folder-actions"
+          className={`flex items-center gap-1.5 shrink-0 pb-1 pl-2 border-l ${
+            isDark ? 'border-white/[0.08]' : 'border-black/[0.08]'
+          }`}
+        >
           <button
             type="button"
             onClick={() => {
@@ -451,10 +460,10 @@ export function GalleryView({
                 >
                   {(() => {
                     const isBarcode = is1DBarcodeFormat(item.codeFormat);
-                    const format = item.codeFormat || 'QR_CODE';
-                    const fgColor = item.style?.fgColor || '#000000';
+                    const format = resolveSafeCodeFormat(item.rawContent, item.codeFormat || 'QR_CODE');
                     const bgColor = item.style?.bgColor || '#ffffff';
-                    const cacheKey = `${item.id}|${item.rawContent}|${format}|${fgColor}|${bgColor}`;
+                    const isTransparent = !isBarcode && Boolean(item.style?.transparentBg);
+                    const cacheKey = `${item.id}|${item.rawContent}|${format}|${getQrStyleCacheKey(item.style)}`;
                     const thumbUrl = thumbnails[cacheKey];
 
                     return (
@@ -463,8 +472,8 @@ export function GalleryView({
                           isBarcode
                             ? 'w-24 h-16 sm:w-28 sm:h-18'
                             : 'w-18 h-18 sm:w-20 sm:h-20'
-                        }`}
-                        style={{ backgroundColor: bgColor }}
+                        } ${isTransparent ? 'bg-checkerboard' : ''}`}
+                        style={isTransparent ? undefined : { backgroundColor: bgColor }}
                       >
                         {thumbUrl ? (
                           <img

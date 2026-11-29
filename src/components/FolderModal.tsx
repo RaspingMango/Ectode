@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { X, FolderPlus, Check } from 'lucide-react';
 import { Folder } from '../utils/qrLogic';
-import { hexToRgb, normalizeHexColor, rgbToHex } from '../utils/color';
+import { hexToRgb, normalizeHexColor } from '../utils/color';
 import { playTapSound, triggerHaptic } from '../utils/audio';
 import { Language, TRANSLATIONS, getLocalizedFolderIconLabel, getLocalizedFolderName } from '../utils/i18n';
 import { ThemeMode } from '../utils/theme';
 import { FOLDER_ICON_OPTIONS, getFolderIconByName } from './FolderSelect';
+import { RgbPalettePanel } from './RgbPalettePanel';
 
 interface FolderModalProps {
   isOpen: boolean;
@@ -41,11 +42,13 @@ export function FolderModal({
   const [color, setColor] = useState(FOLDER_COLORS[0]);
   const [hexDraft, setHexDraft] = useState(FOLDER_COLORS[0]);
   const [icon, setIcon] = useState('Folder');
+  const [paletteExpanded, setPaletteExpanded] = useState(false);
   const [error, setError] = useState('');
   const nameInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (!isOpen) return;
+    setPaletteExpanded(false);
     let initialName = '';
     if (existingFolder) {
       const initialColor = normalizeHexColor(existingFolder.color || FOLDER_COLORS[0], FOLDER_COLORS[0]);
@@ -80,11 +83,6 @@ export function FolderModal({
   if (!isOpen) return null;
 
   const activeRgb = hexToRgb(color);
-
-  const updateChannel = (channel: 'r' | 'g' | 'b', val: number) => {
-    const nextRgb = { ...activeRgb, [channel]: val };
-    setColor(rgbToHex(nextRgb.r, nextRgb.g, nextRgb.b));
-  };
 
   const handleHexInput = (val: string) => {
     setHexDraft(val);
@@ -303,19 +301,25 @@ export function FolderModal({
             }`}>
               <div className="flex items-center justify-between gap-2 pb-1">
                 <div className="flex items-center gap-2.5 min-w-0">
-                  <label
-                    className="relative w-7 h-7 rounded-full border border-black/25 shrink-0 cursor-pointer shadow-inner overflow-hidden"
+                  <button
+                    type="button"
+                    onClick={() => {
+                      playTapSound();
+                      setPaletteExpanded((prev) => !prev);
+                    }}
+                    aria-label={t.customColorLabel}
+                    aria-expanded={paletteExpanded}
+                    data-testid="folder-custom-color-swatch"
+                    className={`relative w-7 h-7 rounded-full border shrink-0 cursor-pointer shadow-inner transition-transform active:scale-95 ${
+                      paletteExpanded
+                        ? isDark
+                          ? 'ring-2 ring-[#a8f09b] border-[#a8f09b]'
+                          : 'ring-2 ring-[#2e6c31] border-[#2e6c31]'
+                        : 'border-black/25'
+                    }`}
                     style={{ backgroundColor: color }}
                     title={t.customColorLabel}
-                  >
-                    <input
-                      type="color"
-                      value={normalizeHexColor(color)}
-                      onChange={(e) => setColor(e.target.value.toLowerCase())}
-                      aria-label={t.customColorLabel}
-                      className="opacity-0 absolute inset-0 w-full h-full cursor-pointer"
-                    />
-                  </label>
+                  />
                   <span className={`text-[11px] font-bold truncate ${isDark ? 'text-[#e3e2e6]' : 'text-[#191c19]'}`}>
                     {t.rgbPaletteTitle.replace(/:$/, '')} (RGB)
                   </span>
@@ -336,40 +340,18 @@ export function FolderModal({
                 />
               </div>
 
-              {([
-                { key: 'r' as const, label: t.redLabel, val: activeRgb.r, sliderClass: 'rgb-range-r', badge: 'text-red-400' },
-                { key: 'g' as const, label: t.greenLabel, val: activeRgb.g, sliderClass: 'rgb-range-g', badge: 'text-emerald-400' },
-                { key: 'b' as const, label: t.blueLabel, val: activeRgb.b, sliderClass: 'rgb-range-b', badge: 'text-blue-400' },
-              ]).map((ch) => (
-                <div key={ch.key} className="flex items-center gap-2">
-                  <span className={`w-4 text-[11px] font-extrabold font-mono ${isDark ? ch.badge : 'text-[#191c19]'}`}>
-                    {ch.label}
-                  </span>
-                  <input
-                    type="range"
-                    min={0}
-                    max={255}
-                    value={ch.val}
-                    onChange={(e) => updateChannel(ch.key, Number(e.target.value))}
-                    aria-label={`${t.folderColorLabel} ${ch.label}`}
-                    style={{ '--rgb-track-pct': `${(ch.val / 255) * 100}%` } as React.CSSProperties}
-                    className={`flex-1 cursor-pointer rgb-range ${ch.sliderClass}`}
-                  />
-                  <input
-                    type="number"
-                    min={0}
-                    max={255}
-                    value={ch.val}
-                    onChange={(e) => updateChannel(ch.key, Number(e.target.value))}
-                    aria-label={`${t.folderColorLabel} ${ch.label} value`}
-                    className={`w-13 px-1.5 py-0.5 rounded-lg text-[11px] font-mono text-center border focus:outline-none ${
-                      isDark
-                        ? 'bg-[#1a1b1f] text-[#e3e2e6] border-white/[0.08]'
-                        : 'bg-white text-[#191c19] border-black/[0.1]'
-                    }`}
-                  />
-                </div>
-              ))}
+              {paletteExpanded && (
+                <RgbPalettePanel
+                  color={color}
+                  onChange={setColor}
+                  lang={lang}
+                  theme={theme}
+                  label={t.folderColorLabel}
+                  showHeader={false}
+                  className="pt-1 space-y-2"
+                  testId="folder-custom-palette"
+                />
+              )}
             </div>
           </div>
 

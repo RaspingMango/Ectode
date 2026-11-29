@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import {
   ScanLine,
   Image as GalleryIcon,
@@ -13,6 +13,7 @@ import {
   Settings as SettingsIcon,
   Github,
   ExternalLink,
+  AlertTriangle,
 } from 'lucide-react';
 import { ScannerView } from './components/ScannerView';
 import { GalleryView } from './components/GalleryView';
@@ -105,6 +106,10 @@ export default function App() {
   const [editingDraft, setEditingDraft] = useState<CodeEditorDraft | null>(null);
   const [editorSessionKey, setEditorSessionKey] = useState<number>(0);
   const [editReturnTab, setEditReturnTab] = useState<AppTab>('scanner');
+  const [unsavedLeaveModalOpen, setUnsavedLeaveModalOpen] = useState(false);
+  const generatorDirtyRef = useRef(false);
+  const generatorSaveRef = useRef<(() => boolean) | null>(null);
+  const pendingLeaveActionRef = useRef<(() => void) | null>(null);
 
   // Turnstile quick view modal
   const [turnstileModalOpen, setTurnstileModalOpen] = useState(false);
@@ -168,6 +173,19 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    if (!unsavedLeaveModalOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        pendingLeaveActionRef.current = null;
+        setUnsavedLeaveModalOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [unsavedLeaveModalOpen]);
+
+  useEffect(() => {
     if (!isQuickTilesNativePlatform()) return;
     let disposed = false;
     let listenerHandle: { remove: () => Promise<void> } | null = null;
@@ -175,6 +193,9 @@ export default function App() {
     const triggerAction = (action: QuickActionType) => {
       if (disposed) return;
       quickActionNonceRef.current += 1;
+      generatorDirtyRef.current = false;
+      pendingLeaveActionRef.current = null;
+      setUnsavedLeaveModalOpen(false);
       setCleanModalOpen(false);
       setTurnstileModalOpen(false);
       setFolderModalOpen(false);
@@ -357,12 +378,61 @@ export default function App() {
     setActiveTab('generator');
   };
 
-  const handleCancelEdit = () => {
-    setEditingDraft(null);
-    setActiveTab(editReturnTab);
-    if (scannedRawContent) {
-      setCleanModalOpen(true);
+  const handleGeneratorDirtyChange = useCallback((dirty: boolean) => {
+    generatorDirtyRef.current = dirty;
+  }, []);
+
+  const handleRegisterGeneratorSave = useCallback((handler: (() => boolean) | null) => {
+    generatorSaveRef.current = handler;
+  }, []);
+
+  const requestLeaveGenerator = (action: () => void) => {
+    if (activeTab === 'generator' && generatorDirtyRef.current) {
+      pendingLeaveActionRef.current = action;
+      setUnsavedLeaveModalOpen(true);
+      return;
     }
+    action();
+  };
+
+  const handleStayInGenerator = () => {
+    playTapSound();
+    pendingLeaveActionRef.current = null;
+    setUnsavedLeaveModalOpen(false);
+  };
+
+  const handleSaveAndLeaveGenerator = () => {
+    playTapSound();
+    const saved = generatorSaveRef.current?.() ?? false;
+    if (!saved) {
+      setUnsavedLeaveModalOpen(false);
+      return;
+    }
+    const pending = pendingLeaveActionRef.current;
+    pendingLeaveActionRef.current = null;
+    generatorDirtyRef.current = false;
+    setUnsavedLeaveModalOpen(false);
+    pending?.();
+  };
+
+  const handleConfirmDiscardGenerator = () => {
+    playTapSound();
+    triggerHaptic(20);
+    const pending = pendingLeaveActionRef.current;
+    pendingLeaveActionRef.current = null;
+    generatorDirtyRef.current = false;
+    setUnsavedLeaveModalOpen(false);
+    pending?.();
+  };
+
+  const handleCancelEdit = () => {
+    requestLeaveGenerator(() => {
+      setEditingDraft(null);
+      setActiveTab(editReturnTab);
+      if (scannedRawContent) {
+        setCleanModalOpen(true);
+      }
+    });
   };
 
   // Save or update an item in gallery
@@ -374,6 +444,11 @@ export default function App() {
       setItems((prev) =>
         prev.map((it) => (it.id === existingId ? { ...it, ...itemData } : it))
       );
+      if (selectedItemForModal?.id === existingId) {
+        setSelectedItemForModal((prev) => (prev ? { ...prev, ...itemData } : prev));
+        setScannedRawContent(itemData.rawContent);
+        setScannedFormat(itemData.codeFormat || 'QR_CODE');
+      }
     } else {
       const newItem: StoredQrItem = {
         ...itemData,
@@ -498,8 +573,10 @@ export default function App() {
             <button
               onClick={() => {
                 playTapSound();
-                setEditingDraft(null);
-                setActiveTab('settings');
+                requestLeaveGenerator(() => {
+                  setEditingDraft(null);
+                  setActiveTab('settings');
+                });
               }}
               className={`w-10 h-10 rounded-full flex items-center justify-center transition-all border ${
                 activeTab === 'settings'
@@ -621,7 +698,10 @@ export default function App() {
             editDraft={editingDraft}
             onCancelEdit={handleCancelEdit}
             onSaveToGallery={handleSaveToGallery}
+            onDirtyChange={handleGeneratorDirtyChange}
+            onRegisterSaveHandler={handleRegisterGeneratorSave}
             onOpenGallery={() => {
+              generatorDirtyRef.current = false;
               setEditingDraft(null);
               setActiveTab('gallery');
             }}
@@ -680,8 +760,10 @@ export default function App() {
           <button
             onClick={() => {
               playTapSound();
-              setEditingDraft(null);
-              setActiveTab('scanner');
+              requestLeaveGenerator(() => {
+                setEditingDraft(null);
+                setActiveTab('scanner');
+              });
             }}
             className="flex flex-col items-center justify-center py-1 group"
             aria-label={t.tabScanner}
@@ -714,8 +796,10 @@ export default function App() {
           <button
             onClick={() => {
               playTapSound();
-              setEditingDraft(null);
-              setActiveTab('gallery');
+              requestLeaveGenerator(() => {
+                setEditingDraft(null);
+                setActiveTab('gallery');
+              });
             }}
             className="flex flex-col items-center justify-center py-1 group relative"
             aria-label={t.tabGallery}
@@ -755,9 +839,14 @@ export default function App() {
           <button
             onClick={() => {
               playTapSound();
-              setEditingDraft(null);
-              setEditorSessionKey((prev) => prev + 1);
-              setActiveTab('generator');
+              if (activeTab === 'generator' && !editingDraft) {
+                return;
+              }
+              requestLeaveGenerator(() => {
+                setEditingDraft(null);
+                setEditorSessionKey((prev) => prev + 1);
+                setActiveTab('generator');
+              });
             }}
             className="flex flex-col items-center justify-center py-1 group"
             aria-label={t.tabCreate}
@@ -790,8 +879,10 @@ export default function App() {
           <button
             onClick={() => {
               playTapSound();
-              setEditingDraft(null);
-              setActiveTab('settings');
+              requestLeaveGenerator(() => {
+                setEditingDraft(null);
+                setActiveTab('settings');
+              });
             }}
             className="flex flex-col items-center justify-center py-1 group"
             aria-label={t.tabSettings}
@@ -891,7 +982,7 @@ export default function App() {
                   <span className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${
                     theme === 'dark' ? 'bg-[#244927] text-[#a8f09b]' : 'bg-[#e8f5e9] text-[#2e6c31]'
                   }`}>
-                    v1.4.5
+                    v1.5.0
                   </span>
                 </div>
               </div>
@@ -969,6 +1060,100 @@ export default function App() {
           </div>
         </div>
       )}
+      {/* Unsaved Code / Changes Leave Confirmation Modal */}
+      {unsavedLeaveModalOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="unsaved-leave-title"
+          data-testid="unsaved-leave-modal"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) {
+              handleStayInGenerator();
+            }
+          }}
+        >
+          <div
+            className={`w-full max-w-sm rounded-[28px] p-6 shadow-2xl space-y-4 border ${
+              theme === 'dark'
+                ? 'bg-[#1e1f23] text-[#e3e2e6] border-white/[0.06]'
+                : 'bg-white text-[#191c19] border-black/[0.08]'
+            }`}
+          >
+            <div className="flex items-start gap-3">
+              <div
+                className={`w-11 h-11 rounded-2xl flex items-center justify-center shrink-0 ${
+                  theme === 'dark'
+                    ? 'bg-[#371e1d] text-[#ffb4ab]'
+                    : 'bg-[#fde8e8] text-[#b3261e]'
+                }`}
+              >
+                <AlertTriangle className="w-5 h-5" />
+              </div>
+
+              <div className="min-w-0 flex-1 space-y-1">
+                <h3
+                  id="unsaved-leave-title"
+                  className={`font-bold text-base leading-snug ${
+                    theme === 'dark' ? 'text-[#e3e2e6]' : 'text-[#191c19]'
+                  }`}
+                >
+                  {editingDraft ? t.unsavedChangesTitle : t.unsavedCodeTitle}
+                </h3>
+                <p
+                  className={`text-xs leading-relaxed ${
+                    theme === 'dark' ? 'text-[#c4c7c5]' : 'text-[#404943]'
+                  }`}
+                >
+                  {editingDraft ? t.unsavedChangesDesc : t.unsavedCodeDesc}
+                </p>
+              </div>
+
+              <button
+                type="button"
+                onClick={handleStayInGenerator}
+                aria-label={t.cancelBtn}
+                className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 transition-colors ${
+                  theme === 'dark'
+                    ? 'bg-white/[0.04] hover:bg-white/[0.1] text-[#c4c7c5] hover:text-white'
+                    : 'bg-black/[0.04] hover:bg-black/[0.08] text-[#575a56] hover:text-[#191c19]'
+                }`}
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+              <button
+                type="button"
+                data-testid="unsaved-leave-save"
+                onClick={handleSaveAndLeaveGenerator}
+                className={`w-full py-2.5 px-3 rounded-full font-bold text-xs transition-all active:scale-95 shadow-sm ${
+                  theme === 'dark'
+                    ? 'bg-[#a8f09b] hover:brightness-105 text-[#0b3810]'
+                    : 'bg-[#2e6c31] hover:bg-[#255928] text-white'
+                }`}
+              >
+                {t.unsavedLeaveSaveBtn}
+              </button>
+              <button
+                type="button"
+                data-testid="unsaved-leave-discard"
+                onClick={handleConfirmDiscardGenerator}
+                className={`w-full py-2.5 px-3 rounded-full font-bold text-xs transition-all active:scale-95 shadow-sm ${
+                  theme === 'dark'
+                    ? 'bg-[#ffb4ab] hover:brightness-105 text-[#690005]'
+                    : 'bg-[#b3261e] hover:bg-[#991b1b] text-white'
+                }`}
+              >
+                {t.unsavedLeaveDiscardBtn}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Non-blocking status toast */}
       {statusToast && (
         <div

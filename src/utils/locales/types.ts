@@ -1,4 +1,4 @@
-export type Language = 'ru' | 'en' | 'fr' | 'de' | 'es' | 'pt';
+export type Language = 'ru' | 'en' | 'fr' | 'de' | 'es' | 'pt' | 'it' | 'zh' | 'ko' | 'ja';
 
 export type FolderIconId =
   | 'Folder'
@@ -61,6 +61,10 @@ export interface TranslationSchema {
   langGerman: string;
   langSpanish: string;
   langPortuguese: string;
+  langItalian: string;
+  langChinese: string;
+  langKorean: string;
+  langJapanese: string;
   aiTranslationBadge: string;
   aiTranslationNoticeTitle: string;
   aiTranslationNoticeDesc: string;
@@ -255,6 +259,12 @@ export interface TranslationSchema {
   cancelEditBtn: string;
   saveChangesBtn: string;
   changesSavedToast: string;
+  unsavedCodeTitle: string;
+  unsavedCodeDesc: string;
+  unsavedChangesTitle: string;
+  unsavedChangesDesc: string;
+  unsavedLeaveSaveBtn: string;
+  unsavedLeaveDiscardBtn: string;
   tabEdit: string;
   liveVectorPreview: string;
   pristineVectorQuality: string;
@@ -322,6 +332,19 @@ export interface TranslationSchema {
   redLabel: string;
   greenLabel: string;
   blueLabel: string;
+  moreCustomizationBtn: string;
+  shapeStyleLabel: string;
+  backgroundColorInputLabel: string;
+  transparentBgLabel: string;
+  shapeColorInputLabel: string;
+  gradientLabel: string;
+  gradientEndColorLabel: string;
+  borderStyleLabel: string;
+  borderColorLabel: string;
+  centerStyleLabel: string;
+  centerColorLabel: string;
+  resetCustomStyleBtn: string;
+  customStyleActiveBadge: string;
   genDefaultTextHello: string;
   genDefaultVcardName: string;
   genAutoTitleText: string;

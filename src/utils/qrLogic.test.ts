@@ -25,7 +25,19 @@ import {
   StoredQrItem,
 } from './qrLogic';
 import { scanBarcodeWithZxing, mapZxingFormatToCodeFormat, ZXing } from './qrScanner';
-import { hexToRgb, rgbToHex, normalizeHexColor, getColorContrastRatio } from './color';
+import {
+  DEFAULT_GRADIENT_COLOR,
+  QR_BORDER_STYLES,
+  QR_CENTER_STYLES,
+  QR_SHAPE_STYLES,
+  applyGradientToBarcodeSvg,
+  buildStyledQrGeometry,
+  buildStyledQrSvgString,
+  getQrStyleCacheKey,
+  hasAdvancedQrCustomization,
+  normalizeQrCustomStyle,
+} from './qrStyle';
+import { clampByte, hexToRgb, rgbToHex, normalizeHexColor, getColorContrastRatio } from './color';
 import {
   getIntlLocale,
   getLocalizedColorPresetName,
@@ -37,6 +49,9 @@ import {
   normalizeStoredLanguage,
   resolveDeviceLanguage,
   LANGUAGE_OPTIONS,
+  GITHUB_REPO_URL,
+  GITHUB_ISSUES_URL,
+  shouldShowAiTranslationNotice,
   TRANSLATIONS,
   en_us,
   ru_ru,
@@ -44,6 +59,10 @@ import {
   de_de,
   es_es,
   pt_pt,
+  it_it,
+  zh_cn,
+  ko_kr,
+  ja_jp,
 } from './i18n';
 import { sanitizeShareFileName, extractPngBase64 } from './share';
 import { sanitizeDownloadFileName, utf8ToBase64 } from './nativeFiles';
@@ -97,6 +116,7 @@ import {
 } from './audio';
 import {
   buildCodeEditorDraft,
+  computeGeneratorDirtyState,
   parseContactPayload,
   parseWifiPayload,
   unescapeWifiField,
@@ -323,30 +343,40 @@ test('RGB/HEX color conversion and contrast ratio helpers work accurately', () =
   assert.ok(lowContrast < 1.3);
 });
 
-test('detail key and value localization translates metadata cleanly across all 6 languages', () => {
+test('detail key and value localization translates metadata cleanly across all 10 languages', () => {
   assert.equal(getLocalizedDetailKey('Формат', 'en'), 'Format');
   assert.equal(getLocalizedDetailKey('Формат', 'fr'), 'Format');
   assert.equal(getLocalizedDetailKey('Значение', 'de'), 'Wert');
   assert.equal(getLocalizedDetailKey('Сеть (SSID)', 'es'), 'Red (SSID)');
   assert.equal(getLocalizedDetailKey('Пароль', 'pt'), 'Palavra-passe');
+  assert.equal(getLocalizedDetailKey('Пароль', 'it'), 'Password');
+  assert.equal(getLocalizedDetailKey('Имя', 'zh'), '姓名');
+  assert.equal(getLocalizedDetailKey('Телефон', 'ko'), '전화번호');
+  assert.equal(getLocalizedDetailKey('Организация', 'ja'), '組織');
   assert.equal(getLocalizedDetailValue('(Без пароля)', 'en'), '(No password)');
   assert.equal(getLocalizedDetailValue('(Без пароля)', 'fr'), '(Sans mot de passe)');
   assert.equal(getLocalizedDetailValue('Да', 'de'), 'Ja');
+  assert.equal(getLocalizedDetailValue('Да', 'it'), 'Sì');
+  assert.equal(getLocalizedDetailValue('Да', 'ja'), 'はい');
   assert.equal(getLocalizedDetailKey('Формат', 'ru'), 'Формат');
 });
 
-test('getLocalizedFolderName translates stock names across all 6 languages and preserves custom renames', () => {
+test('getLocalizedFolderName translates stock names across all 10 languages and preserves custom renames', () => {
   assert.equal(getLocalizedFolderName('tickets', 'Билеты', 'en'), 'Tickets');
   assert.equal(getLocalizedFolderName('tickets', 'Tickets', 'ru'), 'Билеты');
   assert.equal(getLocalizedFolderName('tickets', 'Билеты', 'fr'), 'Billets');
   assert.equal(getLocalizedFolderName('loyalty', 'Loyalty Cards', 'de'), 'Kundenkarten');
   assert.equal(getLocalizedFolderName('links', 'Ссылки', 'es'), 'Enlaces');
   assert.equal(getLocalizedFolderName('contacts', 'Contacts', 'pt'), 'Contactos');
+  assert.equal(getLocalizedFolderName('tickets', 'Tickets', 'it'), 'Biglietti');
+  assert.equal(getLocalizedFolderName('wifi', 'Wi-Fi Networks', 'zh'), 'Wi-Fi 网络');
+  assert.equal(getLocalizedFolderName('contacts', 'Контакты', 'ko'), '연락처');
+  assert.equal(getLocalizedFolderName('tickets', 'Билеты', 'ja'), 'チケット');
   assert.equal(getLocalizedFolderName('tickets', 'Авиаперелёты', 'en'), 'Авиаперелёты');
   assert.equal(getLocalizedFolderName('folder-123', 'Путешествия', 'fr'), 'Путешествия');
 });
 
-test('formatCodeCount handles Russian and Latin plural forms across all 6 languages', () => {
+test('formatCodeCount handles plural forms across all 10 languages', () => {
   assert.equal(formatCodeCount(0, 'ru'), '0 кодов');
   assert.equal(formatCodeCount(1, 'ru'), '1 код');
   assert.equal(formatCodeCount(2, 'ru'), '2 кода');
@@ -363,16 +393,27 @@ test('formatCodeCount handles Russian and Latin plural forms across all 6 langua
   assert.equal(formatCodeCount(5, 'es'), '5 códigos');
   assert.equal(formatCodeCount(1, 'pt'), '1 código');
   assert.equal(formatCodeCount(7, 'pt'), '7 códigos');
+  assert.equal(formatCodeCount(1, 'it'), '1 codice');
+  assert.equal(formatCodeCount(4, 'it'), '4 codici');
+  assert.equal(formatCodeCount(3, 'zh'), '3 项');
+  assert.equal(formatCodeCount(3, 'ko'), '3개');
+  assert.equal(formatCodeCount(3, 'ja'), '3 件');
 });
 
-test('separate locale files (en_us, ru_ru, fr_fr, de_de, es_es, pt_pt) stay in complete key parity with AI remarks', () => {
+test('all 10 separate locale files stay in complete key parity with AI remarks', () => {
+  assert.equal(LANGUAGE_OPTIONS.length, 10);
   assert.equal(LANGUAGE_OPTIONS[0].id, 'en');
+  assert.equal(LANGUAGE_OPTIONS[1].id, 'ru');
   assert.equal(TRANSLATIONS.en, en_us);
   assert.equal(TRANSLATIONS.ru, ru_ru);
   assert.equal(TRANSLATIONS.fr, fr_fr);
   assert.equal(TRANSLATIONS.de, de_de);
   assert.equal(TRANSLATIONS.es, es_es);
   assert.equal(TRANSLATIONS.pt, pt_pt);
+  assert.equal(TRANSLATIONS.it, it_it);
+  assert.equal(TRANSLATIONS.zh, zh_cn);
+  assert.equal(TRANSLATIONS.ko, ko_kr);
+  assert.equal(TRANSLATIONS.ja, ja_jp);
 
   const baseKeys = Object.keys(en_us).sort();
   for (const option of LANGUAGE_OPTIONS) {
@@ -381,6 +422,10 @@ test('separate locale files (en_us, ru_ru, fr_fr, de_de, es_es, pt_pt) stay in c
     assert.ok(dict.aiTranslationNoticeTitle.trim().length > 0);
     assert.ok(dict.aiTranslationNoticeDesc.trim().length > 0);
     assert.match(dict.aiTranslationRepoCta, /GitHub/i);
+    assert.ok(dict.unsavedCodeTitle.trim().length > 0);
+    assert.ok(dict.unsavedChangesTitle.trim().length > 0);
+    assert.ok(dict.unsavedLeaveSaveBtn.trim().length > 0);
+    assert.ok(dict.unsavedLeaveDiscardBtn.trim().length > 0);
     assert.ok(getLocalizedColorPresetName('mint', 'Mint M3', option.id).length > 0);
     assert.ok(getLocalizedFolderIconLabel('Ticket', 'Ticket', option.id).length > 0);
     assert.ok(getIntlLocale(option.id).includes('-'));
@@ -390,6 +435,10 @@ test('separate locale files (en_us, ru_ru, fr_fr, de_de, es_es, pt_pt) stay in c
   assert.equal(normalizeStoredLanguage('ru_ru'), 'ru');
   assert.equal(normalizeStoredLanguage('pt_BR'), 'pt');
   assert.equal(normalizeStoredLanguage('fr'), 'fr');
+  assert.equal(normalizeStoredLanguage('it_IT'), 'it');
+  assert.equal(normalizeStoredLanguage('zh_CN'), 'zh');
+  assert.equal(normalizeStoredLanguage('ko_KR'), 'ko');
+  assert.equal(normalizeStoredLanguage('ja_JP'), 'ja');
   assert.equal(normalizeStoredLanguage('unknown'), null);
 });
 
@@ -536,7 +585,7 @@ test('download format helpers support PNG, SVG, and JPEG normalization & extensi
   assert.equal(TRANSLATIONS.en.downloadJpeg, 'JPEG');
 });
 
-test('resolveDeviceLanguage detects ru/fr/de/es/pt locales and falls back to en', () => {
+test('resolveDeviceLanguage detects ru/fr/de/es/pt/it/zh/ko/ja locales and falls back to en', () => {
   assert.equal(resolveDeviceLanguage('ru'), 'ru');
   assert.equal(resolveDeviceLanguage('ru-RU'), 'ru');
   assert.equal(resolveDeviceLanguage('RU_KZ'), 'ru');
@@ -545,6 +594,10 @@ test('resolveDeviceLanguage detects ru/fr/de/es/pt locales and falls back to en'
   assert.equal(resolveDeviceLanguage('de-DE'), 'de');
   assert.equal(resolveDeviceLanguage('es-MX'), 'es');
   assert.equal(resolveDeviceLanguage('pt-BR'), 'pt');
+  assert.equal(resolveDeviceLanguage('it-IT'), 'it');
+  assert.equal(resolveDeviceLanguage('zh-CN'), 'zh');
+  assert.equal(resolveDeviceLanguage('ko-KR'), 'ko');
+  assert.equal(resolveDeviceLanguage('ja-JP'), 'ja');
   assert.equal(resolveDeviceLanguage('uk-UA'), 'en');
   assert.equal(resolveDeviceLanguage('run'), 'en');
   assert.equal(resolveDeviceLanguage(''), 'en');
@@ -1002,6 +1055,321 @@ test('scannedActions extracts contact drafts, builds URIs/vCard, and orders quic
     ['search_web', 'copy_text']
   );
 });
+
+test('qrStyle geometry generates all 8 shape, 8 border, and 8 center styles cleanly with SVG & draft parity', () => {
+  assert.equal(QR_SHAPE_STYLES.length, 8);
+  assert.equal(QR_BORDER_STYLES.length, 8);
+  assert.equal(QR_CENTER_STYLES.length, 8);
+
+  const baseNorm = normalizeQrCustomStyle();
+  assert.equal(baseNorm.shapeStyle, 'square');
+  assert.equal(baseNorm.borderStyle, 'square');
+  assert.equal(baseNorm.centerStyle, 'square');
+  assert.equal(hasAdvancedQrCustomization(baseNorm), false);
+
+  for (const shapeStyle of QR_SHAPE_STYLES) {
+    const geom = buildStyledQrGeometry('https://ectode.app/test', normalizeQrCustomStyle({ shapeStyle }));
+    assert.ok(geom.dataPath.length > 20, `Missing dataPath for ${shapeStyle}`);
+    assert.ok(geom.bordersPath.length > 20);
+    assert.ok(geom.centersPath.length > 20);
+  }
+
+  for (const borderStyle of QR_BORDER_STYLES) {
+    const svg = buildStyledQrSvgString('https://ectode.app/border', { borderStyle });
+    assert.match(svg, /^<svg[^>]+>.*<\/svg>$/);
+  }
+
+  for (const centerStyle of QR_CENTER_STYLES) {
+    const svg = buildStyledQrSvgString('https://ectode.app/center', { centerStyle });
+    assert.match(svg, /^<svg[^>]+>.*<\/svg>$/);
+  }
+
+  const styledSvg = buildStyledQrSvgString('Ectode v1.5.0', {
+    fgColor: '#a54a4a',
+    bgColor: '#ffffff',
+    shapeStyle: 'rounded',
+    transparentBg: true,
+    useGradient: true,
+    gradientColor: '#31949b',
+    borderStyle: 'leaf-tl',
+    borderColor: '#000000',
+    centerStyle: 'star',
+    centerColor: '#31949b',
+  });
+
+  assert.doesNotMatch(styledSvg, /<rect /);
+  assert.match(styledSvg, /<linearGradient id="ectode-qr-grad"/);
+  assert.match(styledSvg, /fill="url\(#ectode-qr-grad\)"/);
+  assert.match(styledSvg, /fill="#000000"/);
+  assert.match(styledSvg, /fill="#31949b"/);
+
+  const opaqueSvg = buildStyledQrSvgString('Ectode v1.5.0', {
+    fgColor: '#111111',
+    bgColor: '#f7f9f5',
+    transparentBg: false,
+  });
+  assert.match(opaqueSvg, /<rect width="\d+" height="\d+" fill="#f7f9f5"\/>/);
+
+  const customStyle = {
+    fgColor: '#a54a4a',
+    bgColor: '#ffffff',
+    ecc: 'H' as const,
+    shapeStyle: 'organic' as const,
+    transparentBg: true,
+    useGradient: true,
+    gradientColor: '#1f7a8c',
+    borderStyle: 'squircle-dot' as const,
+    borderColor: '#102a43',
+    centerStyle: 'diamond' as const,
+    centerColor: '#d64545',
+  };
+  assert.equal(hasAdvancedQrCustomization(customStyle), true);
+  assert.notEqual(
+    getQrStyleCacheKey(customStyle),
+    getQrStyleCacheKey({ ...customStyle, centerStyle: 'star' })
+  );
+
+  const editedDraft = buildCodeEditorDraft({
+    rawContent: 'https://ectode.app',
+    existingItem: {
+      id: 'styled-1',
+      title: 'Styled QR',
+      rawContent: 'https://ectode.app',
+      folderId: 'links',
+      dataType: 'url',
+      codeFormat: 'QR_CODE',
+      createdAt: 1000,
+      isFavorite: false,
+      source: 'generated',
+      style: customStyle,
+    },
+  });
+  assert.equal(editedDraft.shapeStyle, 'organic');
+  assert.equal(editedDraft.transparentBg, true);
+  assert.equal(editedDraft.useGradient, true);
+  assert.equal(editedDraft.gradientColor, '#1f7a8c');
+  assert.equal(editedDraft.borderStyle, 'squircle-dot');
+  assert.equal(editedDraft.borderColor, '#102a43');
+  assert.equal(editedDraft.centerStyle, 'diamond');
+  assert.equal(editedDraft.centerColor, '#d64545');
+});
+
+test('clampByte and RGB channel updates stay strictly within 0..255 bounds', () => {
+  assert.equal(clampByte(-25), 0);
+  assert.equal(clampByte(300), 255);
+  assert.equal(clampByte(Number.NaN), 0);
+  assert.equal(clampByte(127.6), 128);
+  assert.equal(rgbToHex(clampByte(42), clampByte(149), clampByte(191)), '#2a95bf');
+});
+
+test('applyGradientToBarcodeSvg applies continuous horizontal gradient across multi-group barcodes and preserves draft', () => {
+  const sampleBarcodeSvg = [
+    '<svg width="312px" height="156px" x="0px" y="0px" viewBox="0 0 312 156" xmlns="http://www.w3.org/2000/svg" version="1.1">',
+    '<rect x="0" y="0" width="312" height="156" fill="#ffffff"/>',
+    '<g transform="translate(16, 10)" fill="#000000"><text>4</text></g>',
+    '<g transform="translate(38, 10)" fill="#000000"><rect x="0" y="0" width="3" height="120"/><text>607004</text></g>',
+    '<g transform="translate(180, 10)" fill="#000000"><rect x="0" y="0" width="3" height="120"/><text>650932</text></g>',
+    '</svg>',
+  ].join('');
+
+  const gradientSvg = applyGradientToBarcodeSvg(sampleBarcodeSvg, '#2a95bf', '#a54a4a');
+  assert.match(gradientSvg, /<linearGradient id="ectode-barcode-grad" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="312" y2="0">/);
+  assert.match(gradientSvg, /<stop offset="0%" stop-color="#2a95bf"\/>/);
+  assert.match(gradientSvg, /<stop offset="100%" stop-color="#a54a4a"\/>/);
+  assert.match(gradientSvg, /<rect x="0" y="0" width="312" height="156" fill="#ffffff"\/>/);
+  const groupFills = gradientSvg.match(/fill="url\(#ectode-barcode-grad\)"/g) || [];
+  assert.equal(groupFills.length, 3);
+
+  const solidKey = getQrStyleCacheKey({ fgColor: '#2a95bf', bgColor: '#ffffff', useGradient: false });
+  const gradKey = getQrStyleCacheKey({ fgColor: '#2a95bf', bgColor: '#ffffff', useGradient: true, gradientColor: '#a54a4a' });
+  assert.notEqual(solidKey, gradKey);
+
+  const editedBarcodeDraft = buildCodeEditorDraft({
+    rawContent: '4607004650932',
+    existingItem: {
+      id: 'bc-grad-1',
+      title: 'Gradient EAN-13',
+      rawContent: '4607004650932',
+      folderId: 'loyalty',
+      dataType: 'loyalty',
+      codeFormat: 'EAN_13',
+      createdAt: 2000,
+      isFavorite: false,
+      source: 'generated',
+      style: {
+        fgColor: '#2a95bf',
+        bgColor: '#ffffff',
+        useGradient: true,
+        gradientColor: '#a54a4a',
+      },
+    },
+  });
+  assert.equal(editedBarcodeDraft.template, 'barcode');
+  assert.equal(editedBarcodeDraft.barcodeFormat, 'EAN_13');
+  assert.equal(editedBarcodeDraft.useGradient, true);
+  assert.equal(editedBarcodeDraft.gradientColor, '#a54a4a');
+});
+
+test('computeGeneratorDirtyState detects unsaved edits accurately across Create and Edit modes', () => {
+  const defaultSample = getSampleBarcodeValue('CODE_128');
+  const baseCreateState = {
+    template: 'text' as const,
+    textContent: '',
+    urlContent: 'https://',
+    wifiSsid: '',
+    wifiPass: '',
+    wifiAuth: 'WPA' as const,
+    wifiHidden: false,
+    ticketEvent: '',
+    ticketSeat: '',
+    ticketCode: '',
+    loyaltyStore: '',
+    loyaltyNumber: '',
+    barcodeFormat: 'CODE_128' as const,
+    barcodeValue: defaultSample,
+    vcardName: '',
+    vcardPhone: '',
+    vcardEmail: '',
+    vcardOrg: '',
+    phoneNumber: '',
+    emailAddress: '',
+    title: 'Текстовый QR',
+    titleManuallyEdited: false,
+    folderId: 'docs',
+    folderManuallyEdited: false,
+    notes: '',
+    fgColor: '#000000',
+    bgColor: '#ffffff',
+    ecc: 'M' as const,
+    shapeStyle: 'square' as const,
+    transparentBg: false,
+    useGradient: false,
+    gradientColor: DEFAULT_GRADIENT_COLOR,
+    borderStyle: 'square' as const,
+    borderColor: undefined,
+    centerStyle: 'square' as const,
+    centerColor: undefined,
+  };
+
+  // Untouched create screen or right after save -> clean
+  assert.equal(
+    computeGeneratorDirtyState({ current: baseCreateState, defaultBarcodeSample: defaultSample }),
+    false
+  );
+  assert.equal(
+    computeGeneratorDirtyState({
+      current: { ...baseCreateState, textContent: 'Promo code' },
+      defaultBarcodeSample: defaultSample,
+      savedSuccess: true,
+    }),
+    false
+  );
+
+  // Typed text, style tweaks, or manual metadata -> dirty
+  assert.equal(
+    computeGeneratorDirtyState({
+      current: { ...baseCreateState, textContent: 'Hello Ectode' },
+      defaultBarcodeSample: defaultSample,
+    }),
+    true
+  );
+  assert.equal(
+    computeGeneratorDirtyState({
+      current: { ...baseCreateState, template: 'barcode', useGradient: true },
+      defaultBarcodeSample: defaultSample,
+    }),
+    true
+  );
+  assert.equal(
+    computeGeneratorDirtyState({
+      current: { ...baseCreateState, titleManuallyEdited: true },
+      defaultBarcodeSample: defaultSample,
+    }),
+    true
+  );
+
+  // Edit mode matches initial draft cleanly until something changes
+  const draft = buildCodeEditorDraft({
+    rawContent: '4607004650932',
+    existingItem: {
+      id: 'item-edit-1',
+      title: 'Store Card',
+      rawContent: '4607004650932',
+      folderId: 'loyalty',
+      dataType: 'loyalty',
+      codeFormat: 'EAN_13',
+      createdAt: 1000,
+      isFavorite: false,
+      source: 'generated',
+      style: {
+        fgColor: '#000000',
+        bgColor: '#ffffff',
+        useGradient: false,
+        gradientColor: DEFAULT_GRADIENT_COLOR,
+      },
+    },
+  });
+
+  const matchingEditState = {
+    ...baseCreateState,
+    template: draft.template,
+    textContent: draft.textContent,
+    barcodeFormat: draft.barcodeFormat,
+    barcodeValue: draft.barcodeValue,
+    title: draft.title,
+    titleManuallyEdited: true,
+    folderId: draft.folderId,
+    folderManuallyEdited: true,
+    fgColor: draft.fgColor,
+    bgColor: draft.bgColor,
+    ecc: draft.ecc,
+    useGradient: draft.useGradient,
+    gradientColor: draft.gradientColor,
+  };
+
+  assert.equal(
+    computeGeneratorDirtyState({
+      current: matchingEditState,
+      editDraft: draft,
+      defaultBarcodeSample: defaultSample,
+    }),
+    false
+  );
+  assert.equal(
+    computeGeneratorDirtyState({
+      current: { ...matchingEditState, useGradient: true },
+      editDraft: draft,
+      defaultBarcodeSample: defaultSample,
+    }),
+    true
+  );
+});
+
+test('AI translation notice shows only for AI-translated languages, avoids multi-language lists, and targets GitHub Issues', () => {
+  assert.equal(GITHUB_REPO_URL, 'https://github.com/RaspingMango/Ectode');
+  assert.equal(GITHUB_ISSUES_URL, 'https://github.com/RaspingMango/Ectode/issues');
+
+  assert.equal(shouldShowAiTranslationNotice('en'), false);
+  assert.equal(shouldShowAiTranslationNotice('ru'), false);
+  for (const aiLang of ['fr', 'de', 'es', 'pt', 'it', 'zh', 'ko', 'ja'] as const) {
+    assert.equal(shouldShowAiTranslationNotice(aiLang), true);
+  }
+
+  assert.equal(TRANSLATIONS.ru.unsavedLeaveSaveBtn, 'Сохранить в галерею');
+  assert.equal(TRANSLATIONS.en.unsavedLeaveSaveBtn, 'Save to Gallery');
+
+  // Verify none of the AI notices enumerate multiple unrelated languages
+  assert.equal(/allemand|espagnol|portugais/i.test(TRANSLATIONS.fr.aiTranslationNoticeDesc), false);
+  assert.equal(/Französisch|Spanisch|Portugiesisch/i.test(TRANSLATIONS.de.aiTranslationNoticeDesc), false);
+  assert.equal(/francés|alemán|portugués/i.test(TRANSLATIONS.es.aiTranslationNoticeDesc), false);
+  assert.equal(/francês|alemão|espanhol/i.test(TRANSLATIONS.pt.aiTranslationNoticeDesc), false);
+  assert.equal(/francese|tedesco|spagnolo/i.test(TRANSLATIONS.it.aiTranslationNoticeDesc), false);
+  assert.equal(/法语|德语|西班牙语/.test(TRANSLATIONS.zh.aiTranslationNoticeDesc), false);
+  assert.equal(/프랑스어|독일어|스페인어/.test(TRANSLATIONS.ko.aiTranslationNoticeDesc), false);
+  assert.equal(/フランス語|ドイツ語|スペイン語/.test(TRANSLATIONS.ja.aiTranslationNoticeDesc), false);
+});
+
+
 
 
 

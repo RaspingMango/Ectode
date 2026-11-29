@@ -20,7 +20,15 @@ import {
   Pin,
   Sparkles,
 } from 'lucide-react';
-import { LANGUAGE_OPTIONS, Language, TRANSLATIONS, getLanguageMeta } from '../utils/i18n';
+import {
+  GITHUB_ISSUES_URL,
+  GITHUB_REPO_URL,
+  LANGUAGE_OPTIONS,
+  Language,
+  TRANSLATIONS,
+  getLanguageMeta,
+  shouldShowAiTranslationNotice,
+} from '../utils/i18n';
 import { isNativeLinkPlatform, openExternalUrl } from '../utils/nativeLinks';
 import { ThemeMode } from '../utils/theme';
 import { DownloadImageFormat, DOWNLOAD_IMAGE_FORMATS } from '../utils/qrLogic';
@@ -122,12 +130,13 @@ export function SettingsView({
 
   const isDark = theme === 'dark';
   const activeLangMeta = getLanguageMeta(lang);
+  const showAiTranslationNotice = shouldShowAiTranslationNotice(lang);
 
-  const openGitHubRepo = (e: React.MouseEvent<HTMLAnchorElement>) => {
+  const openGitHubUrl = (url: string) => (e: React.MouseEvent<HTMLAnchorElement>) => {
     if (!isNativeLinkPlatform()) return;
     e.preventDefault();
     playTapSound();
-    void openExternalUrl('https://github.com/RaspingMango/Ectode', { mode: 'system' });
+    void openExternalUrl(url, { mode: 'system' });
   };
 
   return (
@@ -302,7 +311,7 @@ export function SettingsView({
         <div
           role="radiogroup"
           aria-label={t.languageSection}
-          className="grid grid-cols-2 sm:grid-cols-3 gap-2"
+          className="grid grid-cols-2 gap-2"
         >
           {LANGUAGE_OPTIONS.map((option) => {
             const isSelected = lang === option.id;
@@ -364,53 +373,56 @@ export function SettingsView({
           })}
         </div>
 
-        {/* AI Translation Remark + Repository Link */}
-        <div
-          data-testid="ai-translation-notice"
-          className={`p-3.5 rounded-2xl border space-y-2.5 ${
-            isDark
-              ? 'bg-[#282a2f]/75 border-amber-400/20 text-[#c4c7c5]'
-              : 'bg-[#fffbeb] border-amber-300/70 text-[#404943]'
-          }`}
-        >
-          <div className="flex items-start gap-2.5">
-            <Sparkles
-              className={`w-4 h-4 shrink-0 mt-0.5 ${
-                isDark ? 'text-amber-300' : 'text-amber-700'
-              }`}
-            />
-            <div className="space-y-1 min-w-0">
-              <div
-                className={`text-xs font-bold leading-tight ${
-                  isDark ? 'text-[#e3e2e6]' : 'text-[#191c19]'
-                }`}
-              >
-                {t.aiTranslationNoticeTitle}
-              </div>
-              <p className="text-[11px] leading-relaxed">
-                {t.aiTranslationNoticeDesc}
-              </p>
-            </div>
-          </div>
-
-          <a
-            href="https://github.com/RaspingMango/Ectode"
-            target="_blank"
-            rel="noopener noreferrer"
-            onClick={openGitHubRepo}
-            className={`w-full py-2 px-3 rounded-xl text-[11px] font-bold flex items-center justify-between gap-2 transition-colors border ${
+        {/* AI Translation Remark + Issues Link (only shown for AI-translated languages) */}
+        {showAiTranslationNotice && (
+          <div
+            data-testid="ai-translation-notice"
+            className={`p-3.5 rounded-2xl border space-y-2.5 ${
               isDark
-                ? 'bg-[#1a1b1f] hover:bg-[#1e1f23] border-white/[0.06] text-[#a8f09b]'
-                : 'bg-white hover:bg-[#f2f4ef] border-amber-300/60 text-[#2e6c31]'
+                ? 'bg-[#282a2f]/75 border-amber-400/20 text-[#c4c7c5]'
+                : 'bg-[#fffbeb] border-amber-300/70 text-[#404943]'
             }`}
           >
-            <span className="flex items-center gap-2 min-w-0 truncate">
-              <Github className="w-3.5 h-3.5 shrink-0" />
-              <span className="truncate">{t.aiTranslationRepoCta}</span>
-            </span>
-            <ExternalLink className="w-3.5 h-3.5 shrink-0 opacity-80" />
-          </a>
-        </div>
+            <div className="flex items-start gap-2.5">
+              <Sparkles
+                className={`w-4 h-4 shrink-0 mt-0.5 ${
+                  isDark ? 'text-amber-300' : 'text-amber-700'
+                }`}
+              />
+              <div className="space-y-1 min-w-0">
+                <div
+                  className={`text-xs font-bold leading-tight ${
+                    isDark ? 'text-[#e3e2e6]' : 'text-[#191c19]'
+                  }`}
+                >
+                  {t.aiTranslationNoticeTitle}
+                </div>
+                <p className="text-[11px] leading-relaxed">
+                  {t.aiTranslationNoticeDesc}
+                </p>
+              </div>
+            </div>
+
+            <a
+              href={GITHUB_ISSUES_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={openGitHubUrl(GITHUB_ISSUES_URL)}
+              data-testid="ai-translation-issues-link"
+              className={`w-full py-2 px-3 rounded-xl text-[11px] font-bold flex items-center justify-between gap-2 transition-colors border ${
+                isDark
+                  ? 'bg-[#1a1b1f] hover:bg-[#1e1f23] border-white/[0.06] text-[#a8f09b]'
+                  : 'bg-white hover:bg-[#f2f4ef] border-amber-300/60 text-[#2e6c31]'
+              }`}
+            >
+              <span className="flex items-center gap-2 min-w-0 truncate">
+                <Github className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">{t.aiTranslationRepoCta}</span>
+              </span>
+              <ExternalLink className="w-3.5 h-3.5 shrink-0 opacity-80" />
+            </a>
+          </div>
+        )}
       </div>
 
       {/* 2.5. Default Download Format Section */}
@@ -746,7 +758,7 @@ export function SettingsView({
             <Info className={`w-5 h-5 ${isDark ? 'text-[#a8f09b]' : 'text-[#2e6c31]'}`} />
             <div>
               <div className="text-xs font-bold">
-                Ectode • {t.appVersion} 1.4.5
+                Ectode • {t.appVersion} 1.5.0
               </div>
               <p className={`text-[10px] ${isDark ? 'text-[#8e918f]' : 'text-[#575a56]'}`}>
                 Offline First • Private
@@ -771,10 +783,10 @@ export function SettingsView({
         </div>
 
         <a
-          href="https://github.com/RaspingMango/Ectode"
+          href={GITHUB_REPO_URL}
           target="_blank"
           rel="noopener noreferrer"
-          onClick={openGitHubRepo}
+          onClick={openGitHubUrl(GITHUB_REPO_URL)}
           className={`w-full p-3 rounded-2xl flex items-center justify-between gap-2 transition-colors border ${
             isDark
               ? 'bg-[#282a2f] hover:bg-[#33353a] border-white/[0.04] text-[#e3e2e6]'

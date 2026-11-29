@@ -1,3 +1,5 @@
+import type { QrCustomStyle } from './qrStyle';
+
 export type QrCategory = 
   | 'tickets' 
   | 'loyalty' 
@@ -48,12 +50,7 @@ export interface StoredQrItem {
   createdAt: number;
   isFavorite: boolean;
   source: 'camera' | 'screen' | 'file' | 'generated';
-  style?: {
-    fgColor?: string;
-    bgColor?: string;
-    ecc?: 'L' | 'M' | 'Q' | 'H';
-    margin?: number;
-  };
+  style?: QrCustomStyle;
 }
 
 export const BARCODE_FORMATS: CodeFormat[] = [

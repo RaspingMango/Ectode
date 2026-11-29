@@ -6,6 +6,12 @@ import {
   resolveSafeCodeFormat,
   suggestFolderForType,
 } from './qrLogic';
+import {
+  DEFAULT_GRADIENT_COLOR,
+  QrBorderStyle,
+  QrCenterStyle,
+  QrShapeStyle,
+} from './qrStyle';
 
 export type GeneratorTemplate =
   | 'text'
@@ -48,6 +54,14 @@ export interface CodeEditorDraft {
   fgColor: string;
   bgColor: string;
   ecc: 'L' | 'M' | 'Q' | 'H';
+  shapeStyle: QrShapeStyle;
+  transparentBg: boolean;
+  useGradient: boolean;
+  gradientColor: string;
+  borderStyle: QrBorderStyle;
+  borderColor?: string;
+  centerStyle: QrCenterStyle;
+  centerColor?: string;
 }
 
 export function unescapeWifiField(value: string): string {
@@ -225,6 +239,14 @@ export function buildCodeEditorDraft(params: {
     fgColor: params.fgColor ?? params.existingItem?.style?.fgColor ?? '#000000',
     bgColor: params.bgColor ?? params.existingItem?.style?.bgColor ?? '#ffffff',
     ecc: params.ecc ?? params.existingItem?.style?.ecc ?? 'M',
+    shapeStyle: params.existingItem?.style?.shapeStyle ?? 'square',
+    transparentBg: Boolean(params.existingItem?.style?.transparentBg),
+    useGradient: Boolean(params.existingItem?.style?.useGradient),
+    gradientColor: params.existingItem?.style?.gradientColor ?? DEFAULT_GRADIENT_COLOR,
+    borderStyle: params.existingItem?.style?.borderStyle ?? 'square',
+    borderColor: params.existingItem?.style?.borderColor,
+    centerStyle: params.existingItem?.style?.centerStyle ?? 'square',
+    centerColor: params.existingItem?.style?.centerColor,
   };
 
   if (is1DBarcodeFormat(safeFormat)) {
@@ -292,4 +314,159 @@ export function buildCodeEditorDraft(params: {
   draft.template = 'text';
   draft.textContent = rawContent;
   return draft;
+}
+
+export interface GeneratorDirtyCheckState {
+  template: GeneratorTemplate;
+  textContent: string;
+  urlContent: string;
+  wifiSsid: string;
+  wifiPass: string;
+  wifiAuth: 'WPA' | 'WEP' | 'nopass';
+  wifiHidden: boolean;
+  ticketEvent: string;
+  ticketSeat: string;
+  ticketCode: string;
+  loyaltyStore: string;
+  loyaltyNumber: string;
+  barcodeFormat: CodeFormat;
+  barcodeValue: string;
+  vcardName: string;
+  vcardPhone: string;
+  vcardEmail: string;
+  vcardOrg: string;
+  phoneNumber: string;
+  emailAddress: string;
+  title: string;
+  titleManuallyEdited: boolean;
+  folderId: string;
+  folderManuallyEdited: boolean;
+  notes: string;
+  fgColor: string;
+  bgColor: string;
+  ecc: 'L' | 'M' | 'Q' | 'H';
+  shapeStyle: QrShapeStyle;
+  transparentBg: boolean;
+  useGradient: boolean;
+  gradientColor: string;
+  borderStyle: QrBorderStyle;
+  borderColor?: string;
+  centerStyle: QrCenterStyle;
+  centerColor?: string;
+}
+
+function normHex(value: string | undefined, fallback: string): string {
+  return (value || fallback).trim().toLowerCase();
+}
+
+function normOptHex(value: string | undefined): string {
+  return value ? value.trim().toLowerCase() : '';
+}
+
+export function computeGeneratorDirtyState(params: {
+  current: GeneratorDirtyCheckState;
+  editDraft?: CodeEditorDraft | null;
+  defaultBarcodeSample: string;
+  savedSuccess?: boolean;
+}): boolean {
+  if (params.savedSuccess) return false;
+  const { current, editDraft, defaultBarcodeSample } = params;
+
+  if (editDraft) {
+    if (current.template !== editDraft.template) return true;
+    if (current.textContent !== editDraft.textContent) return true;
+    if (current.urlContent !== editDraft.urlContent) return true;
+    if (current.wifiSsid !== editDraft.wifiSsid) return true;
+    if (current.wifiPass !== editDraft.wifiPass) return true;
+    if (current.wifiAuth !== editDraft.wifiAuth) return true;
+    if (current.wifiHidden !== editDraft.wifiHidden) return true;
+    if (current.ticketEvent !== editDraft.ticketEvent) return true;
+    if (current.ticketSeat !== editDraft.ticketSeat) return true;
+    if (current.ticketCode !== editDraft.ticketCode) return true;
+    if (current.loyaltyStore !== editDraft.loyaltyStore) return true;
+    if (current.loyaltyNumber !== editDraft.loyaltyNumber) return true;
+    if (current.barcodeFormat !== editDraft.barcodeFormat) return true;
+    if (current.barcodeValue !== editDraft.barcodeValue) return true;
+    if (current.vcardName !== editDraft.vcardName) return true;
+    if (current.vcardPhone !== editDraft.vcardPhone) return true;
+    if (current.vcardEmail !== editDraft.vcardEmail) return true;
+    if (current.vcardOrg !== editDraft.vcardOrg) return true;
+    if (current.phoneNumber !== editDraft.phoneNumber) return true;
+    if (current.emailAddress !== editDraft.emailAddress) return true;
+    if (current.title.trim() !== editDraft.title.trim()) return true;
+    if (current.folderId !== editDraft.folderId) return true;
+    if (current.notes.trim() !== (editDraft.notes ?? '').trim()) return true;
+    if (normHex(current.fgColor, '#000000') !== normHex(editDraft.fgColor, '#000000')) return true;
+    if (normHex(current.bgColor, '#ffffff') !== normHex(editDraft.bgColor, '#ffffff')) return true;
+    if (current.ecc !== editDraft.ecc) return true;
+    if (current.shapeStyle !== editDraft.shapeStyle) return true;
+    if (current.transparentBg !== Boolean(editDraft.transparentBg)) return true;
+    if (current.useGradient !== Boolean(editDraft.useGradient)) return true;
+    if (
+      normHex(current.gradientColor, DEFAULT_GRADIENT_COLOR) !==
+      normHex(editDraft.gradientColor, DEFAULT_GRADIENT_COLOR)
+    ) {
+      return true;
+    }
+    if (current.borderStyle !== editDraft.borderStyle) return true;
+    if (normOptHex(current.borderColor) !== normOptHex(editDraft.borderColor)) return true;
+    if (current.centerStyle !== editDraft.centerStyle) return true;
+    if (normOptHex(current.centerColor) !== normOptHex(editDraft.centerColor)) return true;
+    return false;
+  }
+
+  // Create mode: detect any entered payload, manual metadata, notes, or style customizations
+  if (current.textContent.trim().length > 0) return true;
+  if (current.urlContent.trim().length > 0 && current.urlContent.trim() !== 'https://') return true;
+  if (
+    current.wifiSsid.trim().length > 0 ||
+    current.wifiPass.trim().length > 0 ||
+    current.wifiAuth !== 'WPA' ||
+    current.wifiHidden
+  ) {
+    return true;
+  }
+  if (
+    current.ticketEvent.trim().length > 0 ||
+    current.ticketSeat.trim().length > 0 ||
+    current.ticketCode.trim().length > 0
+  ) {
+    return true;
+  }
+  if (current.loyaltyStore.trim().length > 0 || current.loyaltyNumber.trim().length > 0) {
+    return true;
+  }
+  if (
+    current.template === 'barcode' &&
+    (current.barcodeFormat !== 'CODE_128' || current.barcodeValue.trim() !== defaultBarcodeSample.trim())
+  ) {
+    return true;
+  }
+  if (
+    current.vcardName.trim().length > 0 ||
+    current.vcardPhone.trim().length > 0 ||
+    current.vcardEmail.trim().length > 0 ||
+    current.vcardOrg.trim().length > 0
+  ) {
+    return true;
+  }
+  if (current.phoneNumber.trim().length > 0) return true;
+  if (current.emailAddress.trim().length > 0) return true;
+  if (current.titleManuallyEdited || current.folderManuallyEdited) return true;
+  if (current.notes.trim().length > 0) return true;
+  if (normHex(current.fgColor, '#000000') !== '#000000') return true;
+  if (normHex(current.bgColor, '#ffffff') !== '#ffffff') return true;
+  if (current.ecc !== 'M') return true;
+  if (current.useGradient) return true;
+  if (
+    normHex(current.gradientColor, DEFAULT_GRADIENT_COLOR) !== normHex(DEFAULT_GRADIENT_COLOR, '#31949b')
+  ) {
+    return true;
+  }
+  if (current.shapeStyle !== 'square') return true;
+  if (current.transparentBg) return true;
+  if (current.borderStyle !== 'square' || Boolean(current.borderColor)) return true;
+  if (current.centerStyle !== 'square' || Boolean(current.centerColor)) return true;
+
+  return false;
 }

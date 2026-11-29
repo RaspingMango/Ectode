@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect } from 'react';
+import { useState, useMemo, useEffect, useRef } from 'react';
 import {
   Type,
   Globe,
@@ -19,6 +19,8 @@ import {
   Wand2,
   ArrowLeft,
   Pencil,
+  SlidersHorizontal,
+  ChevronDown,
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import {
@@ -37,7 +39,11 @@ import {
   suggestFolderForType,
   validateBarcodePayload,
 } from '../utils/qrLogic';
-import { CodeEditorDraft, GeneratorTemplate } from '../utils/codeEditor';
+import {
+  CodeEditorDraft,
+  GeneratorTemplate,
+  computeGeneratorDirtyState,
+} from '../utils/codeEditor';
 import { generateQrDataUrl, downloadQr, copyQrToClipboard } from '../utils/qrRenderer';
 import { TurnstileModal } from './TurnstileModal';
 import { playTapSound, triggerHaptic } from '../utils/audio';
@@ -47,6 +53,15 @@ import { FolderSelect } from './FolderSelect';
 import { CodeColorPicker } from './CodeColorPicker';
 import { DownloadButton } from './DownloadButton';
 import { WifiAuthSelect } from './WifiAuthSelect';
+import { ColorHexInput, CompactToggle, QrStyleCustomizer } from './QrStyleCustomizer';
+import {
+  DEFAULT_GRADIENT_COLOR,
+  QrBorderStyle,
+  QrCenterStyle,
+  QrCustomStyle,
+  QrShapeStyle,
+  hasAdvancedQrCustomization,
+} from '../utils/qrStyle';
 
 interface GeneratorViewProps {
   folders: Folder[];
@@ -57,6 +72,8 @@ interface GeneratorViewProps {
   onCancelEdit?: () => void;
   onSaveToGallery: (item: Omit<StoredQrItem, 'id' | 'createdAt'>, existingId?: string) => void;
   onOpenGallery: () => void;
+  onDirtyChange?: (dirty: boolean) => void;
+  onRegisterSaveHandler?: (handler: (() => boolean) | null) => void;
   onShowToast?: (message: string) => void;
 }
 
@@ -69,6 +86,8 @@ export function GeneratorView({
   onCancelEdit,
   onSaveToGallery,
   onOpenGallery,
+  onDirtyChange,
+  onRegisterSaveHandler,
   onShowToast,
 }: GeneratorViewProps) {
   const isDark = theme === 'dark';
@@ -121,6 +140,16 @@ export function GeneratorView({
   const [fgColor, setFgColor] = useState(editDraft?.fgColor ?? '#000000');
   const [bgColor, setBgColor] = useState(editDraft?.bgColor ?? '#ffffff');
   const [ecc, setEcc] = useState<'L' | 'M' | 'Q' | 'H'>(editDraft?.ecc ?? 'M');
+  const [shapeStyle, setShapeStyle] = useState<QrShapeStyle>(editDraft?.shapeStyle ?? 'square');
+  const [transparentBg, setTransparentBg] = useState(Boolean(editDraft?.transparentBg));
+  const [useGradient, setUseGradient] = useState(Boolean(editDraft?.useGradient));
+  const [gradientColor, setGradientColor] = useState(editDraft?.gradientColor ?? DEFAULT_GRADIENT_COLOR);
+  const [borderStyle, setBorderStyle] = useState<QrBorderStyle>(editDraft?.borderStyle ?? 'square');
+  const [borderColor, setBorderColor] = useState<string | undefined>(editDraft?.borderColor);
+  const [centerStyle, setCenterStyle] = useState<QrCenterStyle>(editDraft?.centerStyle ?? 'square');
+  const [centerColor, setCenterColor] = useState<string | undefined>(editDraft?.centerColor);
+  const [showAdvancedStyle, setShowAdvancedStyle] = useState(false);
+  const [barcodeGradientPaletteOpen, setBarcodeGradientPaletteOpen] = useState(false);
 
   // Status & Previews
   const [previewDataUrl, setPreviewDataUrl] = useState<string>('');
@@ -286,6 +315,45 @@ export function GeneratorView({
     t.genAutoTitleWifi,
   ]);
 
+  const activeQrStyle: QrCustomStyle = useMemo(
+    () => ({
+      fgColor,
+      bgColor,
+      ecc,
+      useGradient,
+      gradientColor,
+      ...(isBarcodeMode
+        ? {}
+        : {
+            shapeStyle,
+            transparentBg,
+            borderStyle,
+            borderColor,
+            centerStyle,
+            centerColor,
+          }),
+    }),
+    [
+      fgColor,
+      bgColor,
+      ecc,
+      isBarcodeMode,
+      shapeStyle,
+      transparentBg,
+      useGradient,
+      gradientColor,
+      borderStyle,
+      borderColor,
+      centerStyle,
+      centerColor,
+    ]
+  );
+
+  const hasCustomQrStyle = useMemo(
+    () => !isBarcodeMode && hasAdvancedQrCustomization(activeQrStyle),
+    [isBarcodeMode, activeQrStyle]
+  );
+
   useEffect(() => {
     if (isBarcodeMode && !barcodeValidation.valid) {
       setPreviewDataUrl('');
@@ -293,16 +361,14 @@ export function GeneratorView({
     }
 
     generateQrDataUrl(rawQrString, {
-      fgColor,
-      bgColor,
-      ecc,
+      ...activeQrStyle,
       margin: 2,
       width: 500,
       codeFormat: activeCodeFormat,
     })
       .then(setPreviewDataUrl)
       .catch(() => setPreviewDataUrl(''));
-  }, [rawQrString, fgColor, bgColor, ecc, activeCodeFormat, isBarcodeMode, barcodeValidation.valid]);
+  }, [rawQrString, activeQrStyle, activeCodeFormat, isBarcodeMode, barcodeValidation.valid]);
 
   const handleSelectBarcodeFormat = (fmt: CodeFormat) => {
     playTapSound();
@@ -315,10 +381,110 @@ export function GeneratorView({
 
   const canGenerate = !isBarcodeMode || barcodeValidation.valid;
 
-  const handleSave = () => {
-    if (!canGenerate) return;
-    playTapSound();
-    triggerHaptic([30, 20, 50]);
+  const hasUnsavedChanges = useMemo(
+    () =>
+      computeGeneratorDirtyState({
+        current: {
+          template,
+          textContent,
+          urlContent,
+          wifiSsid,
+          wifiPass,
+          wifiAuth,
+          wifiHidden,
+          ticketEvent,
+          ticketSeat,
+          ticketCode,
+          loyaltyStore,
+          loyaltyNumber,
+          barcodeFormat,
+          barcodeValue,
+          vcardName,
+          vcardPhone,
+          vcardEmail,
+          vcardOrg,
+          phoneNumber,
+          emailAddress,
+          title: customTitle,
+          titleManuallyEdited,
+          folderId: selectedFolderId,
+          folderManuallyEdited,
+          notes,
+          fgColor,
+          bgColor,
+          ecc,
+          shapeStyle,
+          transparentBg,
+          useGradient,
+          gradientColor,
+          borderStyle,
+          borderColor,
+          centerStyle,
+          centerColor,
+        },
+        editDraft,
+        defaultBarcodeSample: getSampleBarcodeValue('CODE_128'),
+        savedSuccess,
+      }),
+    [
+      template,
+      textContent,
+      urlContent,
+      wifiSsid,
+      wifiPass,
+      wifiAuth,
+      wifiHidden,
+      ticketEvent,
+      ticketSeat,
+      ticketCode,
+      loyaltyStore,
+      loyaltyNumber,
+      barcodeFormat,
+      barcodeValue,
+      vcardName,
+      vcardPhone,
+      vcardEmail,
+      vcardOrg,
+      phoneNumber,
+      emailAddress,
+      customTitle,
+      titleManuallyEdited,
+      selectedFolderId,
+      folderManuallyEdited,
+      notes,
+      fgColor,
+      bgColor,
+      ecc,
+      shapeStyle,
+      transparentBg,
+      useGradient,
+      gradientColor,
+      borderStyle,
+      borderColor,
+      centerStyle,
+      centerColor,
+      editDraft,
+      savedSuccess,
+    ]
+  );
+
+  useEffect(() => {
+    onDirtyChange?.(hasUnsavedChanges);
+  }, [hasUnsavedChanges, onDirtyChange]);
+
+  useEffect(() => {
+    return () => {
+      onDirtyChange?.(false);
+    };
+  }, [onDirtyChange]);
+
+  const persistCurrentCode = (): boolean => {
+    if (!canGenerate) {
+      if (barcodeErrorText) {
+        onShowToast?.(barcodeErrorText);
+      }
+      return false;
+    }
 
     let dataType: QrDataType = 'text';
     if (template === 'url') dataType = 'url';
@@ -326,7 +492,11 @@ export function GeneratorView({
     if (template === 'ticket') dataType = 'ticket';
     if (template === 'loyalty') dataType = 'loyalty';
     if (template === 'barcode') {
-      const isRetail = barcodeFormat === 'EAN_13' || barcodeFormat === 'EAN_8' || barcodeFormat === 'UPC_A' || barcodeFormat === 'UPC_E';
+      const isRetail =
+        barcodeFormat === 'EAN_13' ||
+        barcodeFormat === 'EAN_8' ||
+        barcodeFormat === 'UPC_A' ||
+        barcodeFormat === 'UPC_E';
       dataType = isRetail ? 'loyalty' : 'barcode';
     }
     if (template === 'vcard') dataType = 'vcard';
@@ -343,14 +513,36 @@ export function GeneratorView({
         notes: notes.trim(),
         isFavorite: editDraft?.isFavorite ?? false,
         source: editDraft?.source ?? 'generated',
-        style: {
-          fgColor,
-          bgColor,
-          ecc,
-        },
+        style: activeQrStyle,
       },
       editDraft?.existingId
     );
+
+    onDirtyChange?.(false);
+    return true;
+  };
+
+  const saveFromLeaveModalRef = useRef<() => boolean>(() => false);
+  saveFromLeaveModalRef.current = () => {
+    const saved = persistCurrentCode();
+    if (!saved) return false;
+    triggerHaptic([30, 20, 50]);
+    onShowToast?.(editDraft?.existingId ? t.changesSavedToast : t.savedToGalleryGen);
+    return true;
+  };
+
+  useEffect(() => {
+    if (!onRegisterSaveHandler) return;
+    onRegisterSaveHandler(() => saveFromLeaveModalRef.current());
+    return () => {
+      onRegisterSaveHandler(null);
+    };
+  }, [onRegisterSaveHandler]);
+
+  const handleSave = () => {
+    if (!persistCurrentCode()) return;
+    playTapSound();
+    triggerHaptic([30, 20, 50]);
 
     try {
       confetti({
@@ -373,9 +565,7 @@ export function GeneratorView({
     playTapSound();
     try {
       const res = await downloadQr(rawQrString, customTitle || 'ectode', format, {
-        fgColor,
-        bgColor,
-        ecc,
+        ...activeQrStyle,
         codeFormat: activeCodeFormat,
       });
       if (res.saved) {
@@ -392,9 +582,7 @@ export function GeneratorView({
     if (!canGenerate) return;
     playTapSound();
     const success = await copyQrToClipboard(rawQrString, {
-      fgColor,
-      bgColor,
-      ecc,
+      ...activeQrStyle,
       codeFormat: activeCodeFormat,
     });
     if (success) {
@@ -899,8 +1087,8 @@ export function GeneratorView({
             <div
               className={`rounded-3xl shadow-xl transition-all my-2 border border-black/10 flex items-center justify-center ${
                 isBarcodeMode ? 'w-full px-4 py-5' : 'p-4'
-              }`}
-              style={{ backgroundColor: bgColor }}
+              } ${!isBarcodeMode && transparentBg ? 'bg-checkerboard' : ''}`}
+              style={!isBarcodeMode && transparentBg ? undefined : { backgroundColor: bgColor }}
             >
               {isBarcodeMode && barcodeErrorText ? (
                 <div className="w-full h-36 flex flex-col items-center justify-center text-center px-3 gap-2">
@@ -937,6 +1125,9 @@ export function GeneratorView({
               bgColor={bgColor}
               onChange={({ fgColor: nextFg, bgColor: nextBg }) => {
                 setFgColor(nextFg);
+                if (nextBg.toLowerCase() !== bgColor.toLowerCase()) {
+                  setTransparentBg(false);
+                }
                 setBgColor(nextBg);
               }}
               lang={lang}
@@ -944,33 +1135,173 @@ export function GeneratorView({
               compactPresets
             />
 
-            {!isBarcodeMode && (
-              <div className="pt-2.5 border-t border-white/[0.04]">
-                <label className="text-[11px] font-medium text-[#8e918f] block mb-2">
-                  {t.eccLabel}
-                </label>
-                <div className="grid grid-cols-4 gap-2">
-                  {(['L', 'M', 'Q', 'H'] as const).map((lvl) => (
-                    <button
-                      key={lvl}
-                      type="button"
-                      onClick={() => {
-                        playTapSound();
-                        setEcc(lvl);
-                      }}
-                      className={`py-2 rounded-full text-xs font-bold transition-colors ${
-                        ecc === lvl
-                          ? isDark
-                            ? 'bg-[#a8f09b] text-[#0b3810] shadow-sm'
-                            : 'bg-[#2e6c31] text-white shadow-sm'
-                          : `bg-[#282a2f] text-[#c4c7c5] ${isDark ? 'hover:text-white' : 'hover:text-[#191c19]'}`
+            {isBarcodeMode ? (
+              <div className={`pt-2.5 border-t space-y-2.5 ${isDark ? 'border-white/[0.06]' : 'border-black/[0.08]'}`}>
+                <div className="flex items-center justify-between gap-2">
+                  <CompactToggle
+                    label={t.gradientLabel}
+                    checked={useGradient}
+                    isDark={isDark}
+                    testId="barcode-toggle-gradient"
+                    onToggle={() => {
+                      if (useGradient) {
+                        setBarcodeGradientPaletteOpen(false);
+                      }
+                      setUseGradient((prev) => !prev);
+                    }}
+                  />
+                  {useGradient && (
+                    <span
+                      className={`h-3 w-12 rounded-full border shrink-0 ${
+                        isDark ? 'border-white/20' : 'border-black/15'
                       }`}
-                    >
-                      {lvl} {lvl === 'H' ? '(Max)' : ''}
-                    </button>
-                  ))}
+                      style={{
+                        background: `linear-gradient(90deg, ${fgColor}, ${gradientColor || DEFAULT_GRADIENT_COLOR})`,
+                      }}
+                      aria-hidden="true"
+                    />
+                  )}
                 </div>
+
+                {useGradient && (
+                  <div
+                    className={`rounded-2xl p-3 border space-y-2 ${
+                      isDark
+                        ? 'bg-[#282a2f]/65 border-white/[0.05]'
+                        : 'bg-[#f4f6f2] border-black/[0.06]'
+                    }`}
+                  >
+                    <ColorHexInput
+                      label={t.gradientEndColorLabel}
+                      color={gradientColor || DEFAULT_GRADIENT_COLOR}
+                      lang={lang}
+                      theme={theme}
+                      wideSwatch
+                      paletteOpen={barcodeGradientPaletteOpen}
+                      onTogglePalette={() => setBarcodeGradientPaletteOpen((prev) => !prev)}
+                      testId="barcode-gradient-color"
+                      onChange={(nextGrad) => setGradientColor(nextGrad)}
+                    />
+                  </div>
+                )}
               </div>
+            ) : (
+              <>
+                <div className="pt-2.5 border-t border-white/[0.04]">
+                  <label className="text-[11px] font-medium text-[#8e918f] block mb-2">
+                    {t.eccLabel}
+                  </label>
+                  <div className="grid grid-cols-4 gap-2">
+                    {(['L', 'M', 'Q', 'H'] as const).map((lvl) => (
+                      <button
+                        key={lvl}
+                        type="button"
+                        onClick={() => {
+                          playTapSound();
+                          setEcc(lvl);
+                        }}
+                        className={`py-2 rounded-full text-xs font-bold transition-colors ${
+                          ecc === lvl
+                            ? isDark
+                              ? 'bg-[#a8f09b] text-[#0b3810] shadow-sm'
+                              : 'bg-[#2e6c31] text-white shadow-sm'
+                            : `bg-[#282a2f] text-[#c4c7c5] ${isDark ? 'hover:text-white' : 'hover:text-[#191c19]'}`
+                        }`}
+                      >
+                        {lvl} {lvl === 'H' ? '(Max)' : ''}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Toggle Button for Advanced QR Style Customization */}
+                <button
+                  type="button"
+                  data-testid="toggle-advanced-qr-style"
+                  aria-expanded={showAdvancedStyle}
+                  onClick={() => {
+                    playTapSound();
+                    setShowAdvancedStyle((prev) => !prev);
+                  }}
+                  className={`w-full py-2.5 px-3.5 rounded-2xl text-xs font-bold flex items-center justify-between gap-2 transition-colors border ${
+                    showAdvancedStyle || hasCustomQrStyle
+                      ? isDark
+                        ? 'bg-[#244927]/80 hover:bg-[#244927] border-[#a8f09b]/35 text-[#c4fbb8]'
+                        : 'bg-[#e8f5e9] hover:bg-[#dcefdc] border-[#2e6c31]/30 text-[#1b5e20]'
+                      : isDark
+                        ? 'bg-[#282a2f] hover:bg-[#33353a] border-white/[0.06] text-[#e3e2e6]'
+                        : 'bg-[#eef1ec] hover:bg-[#e3e7e0] border-black/[0.06] text-[#191c19]'
+                  }`}
+                >
+                  <span className="flex items-center gap-2 min-w-0">
+                    <SlidersHorizontal
+                      className={`w-4 h-4 shrink-0 ${isDark ? 'text-[#a8f09b]' : 'text-[#2e6c31]'}`}
+                    />
+                    <span className="truncate">{t.moreCustomizationBtn}</span>
+                  </span>
+
+                  <span className="flex items-center gap-2 shrink-0">
+                    {hasCustomQrStyle && (
+                      <span
+                        className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full ${
+                          isDark
+                            ? 'bg-[#a8f09b]/20 text-[#a8f09b]'
+                            : 'bg-[#2e6c31]/15 text-[#1b5e20]'
+                        }`}
+                      >
+                        {t.customStyleActiveBadge}
+                      </span>
+                    )}
+                    <ChevronDown
+                      className={`w-4 h-4 transition-transform duration-200 ${
+                        showAdvancedStyle ? 'rotate-180' : ''
+                      }`}
+                    />
+                  </span>
+                </button>
+
+                {showAdvancedStyle && (
+                  <QrStyleCustomizer
+                    value={{
+                      fgColor,
+                      bgColor,
+                      shapeStyle,
+                      transparentBg,
+                      useGradient,
+                      gradientColor,
+                      borderStyle,
+                      borderColor,
+                      centerStyle,
+                      centerColor,
+                    }}
+                    hasCustomizations={hasCustomQrStyle}
+                    lang={lang}
+                    theme={theme}
+                    onReset={() => {
+                      setShapeStyle('square');
+                      setTransparentBg(false);
+                      setUseGradient(false);
+                      setGradientColor(DEFAULT_GRADIENT_COLOR);
+                      setBorderStyle('square');
+                      setBorderColor(undefined);
+                      setCenterStyle('square');
+                      setCenterColor(undefined);
+                    }}
+                    onChange={(next) => {
+                      setFgColor(next.fgColor);
+                      setBgColor(next.bgColor);
+                      setShapeStyle(next.shapeStyle);
+                      setTransparentBg(next.transparentBg);
+                      setUseGradient(next.useGradient);
+                      setGradientColor(next.gradientColor);
+                      setBorderStyle(next.borderStyle);
+                      setBorderColor(next.borderColor);
+                      setCenterStyle(next.centerStyle);
+                      setCenterColor(next.centerColor);
+                    }}
+                  />
+                )}
+              </>
             )}
           </div>
 

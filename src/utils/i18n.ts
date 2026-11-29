@@ -4,6 +4,10 @@ import { fr_fr } from './locales/fr_fr';
 import { de_de } from './locales/de_de';
 import { es_es } from './locales/es_es';
 import { pt_pt } from './locales/pt_pt';
+import { it_it } from './locales/it_it';
+import { zh_cn } from './locales/zh_cn';
+import { ko_kr } from './locales/ko_kr';
+import { ja_jp } from './locales/ja_jp';
 import type {
   ColorPresetId,
   FolderIconId,
@@ -20,7 +24,7 @@ export type {
   TranslationSchema,
 };
 
-export { en_us, ru_ru, fr_fr, de_de, es_es, pt_pt };
+export { en_us, ru_ru, fr_fr, de_de, es_es, pt_pt, it_it, zh_cn, ko_kr, ja_jp };
 
 export const TRANSLATIONS: Record<Language, TranslationSchema> = {
   en: en_us,
@@ -29,6 +33,10 @@ export const TRANSLATIONS: Record<Language, TranslationSchema> = {
   de: de_de,
   es: es_es,
   pt: pt_pt,
+  it: it_it,
+  zh: zh_cn,
+  ko: ko_kr,
+  ja: ja_jp,
 };
 
 export const LANGUAGE_OPTIONS: readonly LocaleOptionMeta[] = [
@@ -38,10 +46,21 @@ export const LANGUAGE_OPTIONS: readonly LocaleOptionMeta[] = [
   { id: 'de', shortCode: 'DE', fileLocale: 'de_de', intlLocale: 'de-DE', nativeName: 'Deutsch', isAiTranslated: true },
   { id: 'es', shortCode: 'ES', fileLocale: 'es_es', intlLocale: 'es-ES', nativeName: 'Español', isAiTranslated: true },
   { id: 'pt', shortCode: 'PT', fileLocale: 'pt_pt', intlLocale: 'pt-PT', nativeName: 'Português', isAiTranslated: true },
+  { id: 'it', shortCode: 'IT', fileLocale: 'it_it', intlLocale: 'it-IT', nativeName: 'Italiano', isAiTranslated: true },
+  { id: 'zh', shortCode: 'ZH', fileLocale: 'zh_cn', intlLocale: 'zh-CN', nativeName: '简体中文', isAiTranslated: true },
+  { id: 'ko', shortCode: 'KO', fileLocale: 'ko_kr', intlLocale: 'ko-KR', nativeName: '한국어', isAiTranslated: true },
+  { id: 'ja', shortCode: 'JA', fileLocale: 'ja_jp', intlLocale: 'ja-JP', nativeName: '日本語', isAiTranslated: true },
 ] as const;
+
+export const GITHUB_REPO_URL = 'https://github.com/RaspingMango/Ectode';
+export const GITHUB_ISSUES_URL = 'https://github.com/RaspingMango/Ectode/issues';
 
 export function getLanguageMeta(lang: Language): LocaleOptionMeta {
   return LANGUAGE_OPTIONS.find((opt) => opt.id === lang) || LANGUAGE_OPTIONS[0];
+}
+
+export function shouldShowAiTranslationNotice(lang: Language): boolean {
+  return getLanguageMeta(lang).isAiTranslated;
 }
 
 export function getIntlLocale(lang: Language): string {
@@ -57,6 +76,10 @@ export function normalizeStoredLanguage(raw?: string | null): Language | null {
   if (norm === 'de' || norm === 'de_de') return 'de';
   if (norm === 'es' || norm === 'es_es') return 'es';
   if (norm === 'pt' || norm === 'pt_pt' || norm === 'pt_br') return 'pt';
+  if (norm === 'it' || norm === 'it_it') return 'it';
+  if (norm === 'zh' || norm === 'zh_cn' || norm === 'zh_tw' || norm === 'zh_hans' || norm === 'zh_hant') return 'zh';
+  if (norm === 'ko' || norm === 'ko_kr') return 'ko';
+  if (norm === 'ja' || norm === 'ja_jp') return 'ja';
   return null;
 }
 
@@ -70,6 +93,10 @@ export function resolveDeviceLanguage(locale?: string | null): Language {
   if (matches('de')) return 'de';
   if (matches('es')) return 'es';
   if (matches('pt')) return 'pt';
+  if (matches('it')) return 'it';
+  if (matches('zh')) return 'zh';
+  if (matches('ko')) return 'ko';
+  if (matches('ja')) return 'ja';
   return 'en';
 }
 

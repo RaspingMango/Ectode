@@ -117,9 +117,11 @@ export function CleanQrModal({
   const [dataUrl, setDataUrl] = useState<string>('');
   const [showTurnstile, setShowTurnstile] = useState(false);
 
-  const fgColor = existingItem?.style?.fgColor || '#000000';
-  const bgColor = existingItem?.style?.bgColor || '#ffffff';
-  const ecc: 'L' | 'M' | 'Q' | 'H' = existingItem?.style?.ecc || 'M';
+  const itemStyle = existingItem?.style;
+  const fgColor = itemStyle?.fgColor || '#000000';
+  const bgColor = itemStyle?.bgColor || '#ffffff';
+  const ecc: 'L' | 'M' | 'Q' | 'H' = itemStyle?.ecc || 'M';
+  const transparentBg = Boolean(itemStyle?.transparentBg);
 
   // Form State
   const [title, setTitle] = useState('');
@@ -194,6 +196,7 @@ export function CleanQrModal({
     let cancelled = false;
 
     const renderOpts: QrRenderOptions = {
+      ...itemStyle,
       fgColor,
       bgColor,
       ecc,
@@ -211,7 +214,7 @@ export function CleanQrModal({
     return () => {
       cancelled = true;
     };
-  }, [isOpen, rawContent, fgColor, bgColor, ecc, safeFormat]);
+  }, [isOpen, rawContent, itemStyle, fgColor, bgColor, ecc, safeFormat]);
 
   const contactDraft = useMemo(() => extractContactDraft(rawContent, parsed), [rawContent, parsed]);
   const cleanPhone = useMemo(() => extractCleanPhoneNumber(rawContent, parsed), [rawContent, parsed]);
@@ -259,6 +262,7 @@ export function CleanQrModal({
   const handleCopyImage = async () => {
     playTapSound();
     const success = await copyQrToClipboard(rawContent, {
+      ...itemStyle,
       fgColor,
       bgColor,
       ecc,
@@ -274,6 +278,7 @@ export function CleanQrModal({
     playTapSound();
     try {
       const res = await downloadQr(rawContent, title || 'ectode-code', format, {
+        ...itemStyle,
         fgColor,
         bgColor,
         ecc,
@@ -295,6 +300,7 @@ export function CleanQrModal({
     if (!imageDataUrl) {
       try {
         imageDataUrl = await generateQrDataUrl(rawContent, {
+          ...itemStyle,
           fgColor,
           bgColor,
           ecc,
@@ -366,6 +372,7 @@ export function CleanQrModal({
         isFavorite,
         source: existingItem?.source || source,
         style: {
+          ...itemStyle,
           fgColor,
           bgColor,
           ecc,
@@ -818,8 +825,8 @@ export function CleanQrModal({
               <div
                 className={`rounded-3xl transition-all shadow-xl my-2 border border-black/10 flex items-center justify-center ${
                   isBarcode ? 'w-full max-w-[320px] px-4 py-5 mt-8' : 'p-4 mt-7 sm:mt-5'
-                }`}
-                style={{ backgroundColor: bgColor }}
+                } ${!isBarcode && transparentBg ? 'bg-checkerboard' : ''}`}
+                style={!isBarcode && transparentBg ? undefined : { backgroundColor: bgColor }}
               >
                 {dataUrl ? (
                   <img

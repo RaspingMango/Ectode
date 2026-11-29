@@ -9,23 +9,31 @@ import {
   validateBarcodePayload,
 } from './qrLogic';
 import {
+  DEFAULT_GRADIENT_COLOR,
+  QrCustomStyle,
+  applyGradientToBarcodeSvg,
+  buildStyledQrGeometry,
+  buildStyledQrSvgString,
+  hasAdvancedQrCustomization,
+  normalizeQrCustomStyle,
+} from './qrStyle';
+import { normalizeHexColor } from './color';
+import {
   copyImageToDeviceClipboard,
   sanitizeDownloadFileName,
   saveFileToDevice,
 } from './nativeFiles';
 
-export interface QrRenderOptions {
-  fgColor?: string;
-  bgColor?: string;
-  ecc?: 'L' | 'M' | 'Q' | 'H';
-  margin?: number;
+export interface QrRenderOptions extends QrCustomStyle {
   width?: number;
   codeFormat?: CodeFormat;
   displayValue?: boolean;
   imageFormat?: 'png' | 'jpeg';
 }
 
-export const DEFAULT_QR_OPTIONS: Required<QrRenderOptions> = {
+export const DEFAULT_QR_OPTIONS: Required<
+  Pick<QrRenderOptions, 'fgColor' | 'bgColor' | 'ecc' | 'margin' | 'width' | 'codeFormat' | 'displayValue' | 'imageFormat'>
+> = {
   fgColor: '#000000',
   bgColor: '#ffffff',
   ecc: 'M',
@@ -45,8 +53,65 @@ function getBarcodeDimensions(targetWidth: number, margin: number) {
   return { barWidth, barHeight, fontSize, pixelMargin };
 }
 
+function renderStyledQrDataUrlToCanvas(
+  text: string,
+  options: QrRenderOptions
+): string {
+  const style = normalizeQrCustomStyle(options);
+  const sizePx = options.width || DEFAULT_QR_OPTIONS.width;
+  const imageFormat = options.imageFormat || 'png';
+  const geom = buildStyledQrGeometry(text, style);
+
+  const canvas = document.createElement('canvas');
+  canvas.width = sizePx;
+  canvas.height = sizePx;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    throw new Error('Canvas 2D context is unavailable');
+  }
+
+  if (imageFormat === 'jpeg' || !style.transparentBg) {
+    ctx.fillStyle = style.bgColor;
+    ctx.fillRect(0, 0, sizePx, sizePx);
+  } else {
+    ctx.clearRect(0, 0, sizePx, sizePx);
+  }
+
+  const scale = sizePx / geom.totalUnits;
+  ctx.save();
+  ctx.scale(scale, scale);
+
+  if (geom.dataPath) {
+    if (style.useGradient) {
+      const grad = ctx.createLinearGradient(0, 0, geom.totalUnits, geom.totalUnits);
+      grad.addColorStop(0, style.fgColor);
+      grad.addColorStop(1, style.gradientColor);
+      ctx.fillStyle = grad;
+    } else {
+      ctx.fillStyle = style.fgColor;
+    }
+    ctx.fill(new Path2D(geom.dataPath), 'evenodd');
+  }
+
+  if (geom.bordersPath) {
+    ctx.fillStyle = style.borderColor;
+    ctx.fill(new Path2D(geom.bordersPath), 'evenodd');
+  }
+
+  if (geom.centersPath) {
+    ctx.fillStyle = style.centerColor;
+    ctx.fill(new Path2D(geom.centersPath), 'evenodd');
+  }
+
+  ctx.restore();
+
+  return imageFormat === 'jpeg'
+    ? canvas.toDataURL('image/jpeg', 0.95)
+    : canvas.toDataURL('image/png');
+}
+
 /**
- * Generates a clean high-resolution data URL (PNG) for QR codes and 1D barcodes
+ * Generates a clean high-resolution data URL (PNG/JPEG) for QR codes and 1D barcodes
  */
 export async function generateQrDataUrl(
   text: string,
@@ -60,12 +125,62 @@ export async function generateQrDataUrl(
       throw new Error(`Invalid ${opts.codeFormat} barcode payload: ${validation.errorKey}`);
     }
 
-    const canvas = document.createElement('canvas');
     const { barWidth, barHeight, fontSize, pixelMargin } = getBarcodeDimensions(opts.width, opts.margin);
+    const useTransparent = Boolean(opts.transparentBg) && opts.imageFormat !== 'jpeg';
+
+    if (opts.useGradient) {
+      const gradStart = normalizeHexColor(opts.fgColor, '#000000');
+      const gradEnd = normalizeHexColor(opts.gradientColor || DEFAULT_GRADIENT_COLOR, DEFAULT_GRADIENT_COLOR);
+
+      const maskCanvas = document.createElement('canvas');
+      JsBarcode(maskCanvas, validation.normalizedValue, {
+        format: getJsBarcodeFormat(opts.codeFormat),
+        lineColor: '#000000',
+        background: 'transparent',
+        width: barWidth,
+        height: barHeight,
+        margin: pixelMargin,
+        displayValue: opts.displayValue,
+        font: 'monospace',
+        fontOptions: 'bold',
+        fontSize,
+        textMargin: 6,
+      });
+
+      const maskCtx = maskCanvas.getContext('2d');
+      if (maskCtx) {
+        maskCtx.setTransform(1, 0, 0, 1, 0, 0);
+        maskCtx.globalCompositeOperation = 'source-in';
+        const grad = maskCtx.createLinearGradient(0, 0, maskCanvas.width, 0);
+        grad.addColorStop(0, gradStart);
+        grad.addColorStop(1, gradEnd);
+        maskCtx.fillStyle = grad;
+        maskCtx.fillRect(0, 0, maskCanvas.width, maskCanvas.height);
+      }
+
+      const outCanvas = document.createElement('canvas');
+      outCanvas.width = maskCanvas.width;
+      outCanvas.height = maskCanvas.height;
+      const outCtx = outCanvas.getContext('2d');
+      if (!outCtx) {
+        throw new Error('Canvas 2D context is unavailable');
+      }
+      if (!useTransparent) {
+        outCtx.fillStyle = opts.bgColor;
+        outCtx.fillRect(0, 0, outCanvas.width, outCanvas.height);
+      }
+      outCtx.drawImage(maskCanvas, 0, 0);
+
+      return opts.imageFormat === 'jpeg'
+        ? outCanvas.toDataURL('image/jpeg', 0.95)
+        : outCanvas.toDataURL('image/png');
+    }
+
+    const canvas = document.createElement('canvas');
     JsBarcode(canvas, validation.normalizedValue, {
       format: getJsBarcodeFormat(opts.codeFormat),
       lineColor: opts.fgColor,
-      background: opts.bgColor,
+      background: useTransparent ? 'transparent' : opts.bgColor,
       width: barWidth,
       height: barHeight,
       margin: pixelMargin,
@@ -81,6 +196,10 @@ export async function generateQrDataUrl(
   }
 
   try {
+    if (hasAdvancedQrCustomization(opts)) {
+      return renderStyledQrDataUrlToCanvas(text, opts);
+    }
+
     if (opts.imageFormat === 'jpeg') {
       return await QRCode.toDataURL(text, {
         type: 'image/jpeg',
@@ -130,7 +249,7 @@ export async function generateQrSvg(
     JsBarcode(svg, validation.normalizedValue, {
       format: getJsBarcodeFormat(opts.codeFormat),
       lineColor: opts.fgColor,
-      background: opts.bgColor,
+      background: opts.transparentBg ? 'transparent' : opts.bgColor,
       width: barWidth,
       height: barHeight,
       margin: pixelMargin,
@@ -140,10 +259,18 @@ export async function generateQrSvg(
       fontSize,
       textMargin: 6,
     });
-    return new XMLSerializer().serializeToString(svg);
+    const rawSvg = new XMLSerializer().serializeToString(svg);
+    if (opts.useGradient) {
+      return applyGradientToBarcodeSvg(rawSvg, opts.fgColor, opts.gradientColor);
+    }
+    return rawSvg;
   }
 
   try {
+    if (hasAdvancedQrCustomization(opts)) {
+      return buildStyledQrSvgString(text, opts);
+    }
+
     return await QRCode.toString(text, {
       type: 'svg',
       errorCorrectionLevel: opts.ecc,
