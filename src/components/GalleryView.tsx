@@ -462,7 +462,7 @@ export function GalleryView({
                     const isBarcode = is1DBarcodeFormat(item.codeFormat);
                     const format = resolveSafeCodeFormat(item.rawContent, item.codeFormat || 'QR_CODE');
                     const bgColor = item.style?.bgColor || '#ffffff';
-                    const isTransparent = !isBarcode && Boolean(item.style?.transparentBg);
+                    const isTransparent = Boolean(item.style?.transparentBg);
                     const cacheKey = `${item.id}|${item.rawContent}|${format}|${getQrStyleCacheKey(item.style)}`;
                     const thumbUrl = thumbnails[cacheKey];
 

@@ -309,6 +309,7 @@ export const zh_cn: TranslationSchema = {
   shapeColorInputLabel: '码点颜色',
   gradientLabel: '渐变色',
   gradientEndColorLabel: '渐变结束色',
+  hideBarcodeTextLabel: '隐藏数值文本',
   borderStyleLabel: '定位框外框',
   borderColorLabel: '外框颜色',
   centerStyleLabel: '定位框中心',

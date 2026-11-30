@@ -21,6 +21,7 @@ import {
   Pencil,
   SlidersHorizontal,
   ChevronDown,
+  RotateCcw,
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import {
@@ -144,6 +145,7 @@ export function GeneratorView({
   const [transparentBg, setTransparentBg] = useState(Boolean(editDraft?.transparentBg));
   const [useGradient, setUseGradient] = useState(Boolean(editDraft?.useGradient));
   const [gradientColor, setGradientColor] = useState(editDraft?.gradientColor ?? DEFAULT_GRADIENT_COLOR);
+  const [hideBarcodeText, setHideBarcodeText] = useState(Boolean(editDraft?.hideBarcodeText));
   const [borderStyle, setBorderStyle] = useState<QrBorderStyle>(editDraft?.borderStyle ?? 'square');
   const [borderColor, setBorderColor] = useState<string | undefined>(editDraft?.borderColor);
   const [centerStyle, setCenterStyle] = useState<QrCenterStyle>(editDraft?.centerStyle ?? 'square');
@@ -320,13 +322,15 @@ export function GeneratorView({
       fgColor,
       bgColor,
       ecc,
+      transparentBg,
       useGradient,
       gradientColor,
       ...(isBarcodeMode
-        ? {}
+        ? {
+            hideBarcodeText,
+          }
         : {
             shapeStyle,
-            transparentBg,
             borderStyle,
             borderColor,
             centerStyle,
@@ -338,6 +342,7 @@ export function GeneratorView({
       bgColor,
       ecc,
       isBarcodeMode,
+      hideBarcodeText,
       shapeStyle,
       transparentBg,
       useGradient,
@@ -350,8 +355,11 @@ export function GeneratorView({
   );
 
   const hasCustomQrStyle = useMemo(
-    () => !isBarcodeMode && hasAdvancedQrCustomization(activeQrStyle),
-    [isBarcodeMode, activeQrStyle]
+    () =>
+      isBarcodeMode
+        ? transparentBg || useGradient || hideBarcodeText
+        : hasAdvancedQrCustomization(activeQrStyle),
+    [isBarcodeMode, transparentBg, useGradient, hideBarcodeText, activeQrStyle]
   );
 
   useEffect(() => {
@@ -417,6 +425,7 @@ export function GeneratorView({
           transparentBg,
           useGradient,
           gradientColor,
+          hideBarcodeText,
           borderStyle,
           borderColor,
           centerStyle,
@@ -459,6 +468,7 @@ export function GeneratorView({
       transparentBg,
       useGradient,
       gradientColor,
+      hideBarcodeText,
       borderStyle,
       borderColor,
       centerStyle,
@@ -522,11 +532,23 @@ export function GeneratorView({
     return true;
   };
 
+  const triggerSaveConfetti = () => {
+    try {
+      confetti({
+        particleCount: 50,
+        spread: 70,
+        origin: { y: 0.6 },
+        colors: ['#a8f09b', '#78dc77', '#ffdcc2'],
+      });
+    } catch {}
+  };
+
   const saveFromLeaveModalRef = useRef<() => boolean>(() => false);
   saveFromLeaveModalRef.current = () => {
     const saved = persistCurrentCode();
     if (!saved) return false;
     triggerHaptic([30, 20, 50]);
+    triggerSaveConfetti();
     onShowToast?.(editDraft?.existingId ? t.changesSavedToast : t.savedToGalleryGen);
     return true;
   };
@@ -543,15 +565,7 @@ export function GeneratorView({
     if (!persistCurrentCode()) return;
     playTapSound();
     triggerHaptic([30, 20, 50]);
-
-    try {
-      confetti({
-        particleCount: 50,
-        spread: 70,
-        origin: { y: 0.6 },
-        colors: ['#a8f09b', '#78dc77', '#ffdcc2'],
-      });
-    } catch {}
+    triggerSaveConfetti();
 
     setSavedSuccess(true);
     setTimeout(() => {
@@ -1087,8 +1101,8 @@ export function GeneratorView({
             <div
               className={`rounded-3xl shadow-xl transition-all my-2 border border-black/10 flex items-center justify-center ${
                 isBarcodeMode ? 'w-full px-4 py-5' : 'p-4'
-              } ${!isBarcodeMode && transparentBg ? 'bg-checkerboard' : ''}`}
-              style={!isBarcodeMode && transparentBg ? undefined : { backgroundColor: bgColor }}
+              } ${transparentBg ? 'bg-checkerboard' : ''}`}
+              style={transparentBg ? undefined : { backgroundColor: bgColor }}
             >
               {isBarcodeMode && barcodeErrorText ? (
                 <div className="w-full h-36 flex flex-col items-center justify-center text-center px-3 gap-2">
@@ -1135,132 +1149,182 @@ export function GeneratorView({
               compactPresets
             />
 
-            {isBarcodeMode ? (
-              <div className={`pt-2.5 border-t space-y-2.5 ${isDark ? 'border-white/[0.06]' : 'border-black/[0.08]'}`}>
-                <div className="flex items-center justify-between gap-2">
-                  <CompactToggle
-                    label={t.gradientLabel}
-                    checked={useGradient}
-                    isDark={isDark}
-                    testId="barcode-toggle-gradient"
-                    onToggle={() => {
-                      if (useGradient) {
-                        setBarcodeGradientPaletteOpen(false);
-                      }
-                      setUseGradient((prev) => !prev);
-                    }}
-                  />
-                  {useGradient && (
-                    <span
-                      className={`h-3 w-12 rounded-full border shrink-0 ${
-                        isDark ? 'border-white/20' : 'border-black/15'
-                      }`}
-                      style={{
-                        background: `linear-gradient(90deg, ${fgColor}, ${gradientColor || DEFAULT_GRADIENT_COLOR})`,
+            {!isBarcodeMode && (
+              <div className="pt-2.5 border-t border-white/[0.04]">
+                <label className="text-[11px] font-medium text-[#8e918f] block mb-2">
+                  {t.eccLabel}
+                </label>
+                <div className="grid grid-cols-4 gap-2">
+                  {(['L', 'M', 'Q', 'H'] as const).map((lvl) => (
+                    <button
+                      key={lvl}
+                      type="button"
+                      onClick={() => {
+                        playTapSound();
+                        setEcc(lvl);
                       }}
-                      aria-hidden="true"
-                    />
-                  )}
-                </div>
-
-                {useGradient && (
-                  <div
-                    className={`rounded-2xl p-3 border space-y-2 ${
-                      isDark
-                        ? 'bg-[#282a2f]/65 border-white/[0.05]'
-                        : 'bg-[#f4f6f2] border-black/[0.06]'
-                    }`}
-                  >
-                    <ColorHexInput
-                      label={t.gradientEndColorLabel}
-                      color={gradientColor || DEFAULT_GRADIENT_COLOR}
-                      lang={lang}
-                      theme={theme}
-                      wideSwatch
-                      paletteOpen={barcodeGradientPaletteOpen}
-                      onTogglePalette={() => setBarcodeGradientPaletteOpen((prev) => !prev)}
-                      testId="barcode-gradient-color"
-                      onChange={(nextGrad) => setGradientColor(nextGrad)}
-                    />
-                  </div>
-                )}
-              </div>
-            ) : (
-              <>
-                <div className="pt-2.5 border-t border-white/[0.04]">
-                  <label className="text-[11px] font-medium text-[#8e918f] block mb-2">
-                    {t.eccLabel}
-                  </label>
-                  <div className="grid grid-cols-4 gap-2">
-                    {(['L', 'M', 'Q', 'H'] as const).map((lvl) => (
-                      <button
-                        key={lvl}
-                        type="button"
-                        onClick={() => {
-                          playTapSound();
-                          setEcc(lvl);
-                        }}
-                        className={`py-2 rounded-full text-xs font-bold transition-colors ${
-                          ecc === lvl
-                            ? isDark
-                              ? 'bg-[#a8f09b] text-[#0b3810] shadow-sm'
-                              : 'bg-[#2e6c31] text-white shadow-sm'
-                            : `bg-[#282a2f] text-[#c4c7c5] ${isDark ? 'hover:text-white' : 'hover:text-[#191c19]'}`
-                        }`}
-                      >
-                        {lvl} {lvl === 'H' ? '(Max)' : ''}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                {/* Toggle Button for Advanced QR Style Customization */}
-                <button
-                  type="button"
-                  data-testid="toggle-advanced-qr-style"
-                  aria-expanded={showAdvancedStyle}
-                  onClick={() => {
-                    playTapSound();
-                    setShowAdvancedStyle((prev) => !prev);
-                  }}
-                  className={`w-full py-2.5 px-3.5 rounded-2xl text-xs font-bold flex items-center justify-between gap-2 transition-colors border ${
-                    showAdvancedStyle || hasCustomQrStyle
-                      ? isDark
-                        ? 'bg-[#244927]/80 hover:bg-[#244927] border-[#a8f09b]/35 text-[#c4fbb8]'
-                        : 'bg-[#e8f5e9] hover:bg-[#dcefdc] border-[#2e6c31]/30 text-[#1b5e20]'
-                      : isDark
-                        ? 'bg-[#282a2f] hover:bg-[#33353a] border-white/[0.06] text-[#e3e2e6]'
-                        : 'bg-[#eef1ec] hover:bg-[#e3e7e0] border-black/[0.06] text-[#191c19]'
-                  }`}
-                >
-                  <span className="flex items-center gap-2 min-w-0">
-                    <SlidersHorizontal
-                      className={`w-4 h-4 shrink-0 ${isDark ? 'text-[#a8f09b]' : 'text-[#2e6c31]'}`}
-                    />
-                    <span className="truncate">{t.moreCustomizationBtn}</span>
-                  </span>
-
-                  <span className="flex items-center gap-2 shrink-0">
-                    {hasCustomQrStyle && (
-                      <span
-                        className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full ${
-                          isDark
-                            ? 'bg-[#a8f09b]/20 text-[#a8f09b]'
-                            : 'bg-[#2e6c31]/15 text-[#1b5e20]'
-                        }`}
-                      >
-                        {t.customStyleActiveBadge}
-                      </span>
-                    )}
-                    <ChevronDown
-                      className={`w-4 h-4 transition-transform duration-200 ${
-                        showAdvancedStyle ? 'rotate-180' : ''
+                      className={`py-2 rounded-full text-xs font-bold transition-colors ${
+                        ecc === lvl
+                          ? isDark
+                            ? 'bg-[#a8f09b] text-[#0b3810] shadow-sm'
+                            : 'bg-[#2e6c31] text-white shadow-sm'
+                          : `bg-[#282a2f] text-[#c4c7c5] ${isDark ? 'hover:text-white' : 'hover:text-[#191c19]'}`
                       }`}
-                    />
-                  </span>
-                </button>
+                    >
+                      {lvl} {lvl === 'H' ? '(Max)' : ''}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
 
-                {showAdvancedStyle && (
+            {/* Toggle Button for Advanced Style Customization (QR & Barcode) */}
+            <div className={isBarcodeMode ? `pt-2.5 border-t space-y-2.5 ${isDark ? 'border-white/[0.06]' : 'border-black/[0.08]'}` : 'space-y-2.5'}>
+              <button
+                type="button"
+                data-testid="toggle-advanced-qr-style"
+                aria-expanded={showAdvancedStyle}
+                onClick={() => {
+                  playTapSound();
+                  setShowAdvancedStyle((prev) => !prev);
+                }}
+                className={`w-full py-2.5 px-3.5 rounded-2xl text-xs font-bold flex items-center justify-between gap-2 transition-colors border ${
+                  showAdvancedStyle || hasCustomQrStyle
+                    ? isDark
+                      ? 'bg-[#244927]/80 hover:bg-[#244927] border-[#a8f09b]/35 text-[#c4fbb8]'
+                      : 'bg-[#e8f5e9] hover:bg-[#dcefdc] border-[#2e6c31]/30 text-[#1b5e20]'
+                    : isDark
+                      ? 'bg-[#282a2f] hover:bg-[#33353a] border-white/[0.06] text-[#e3e2e6]'
+                      : 'bg-[#eef1ec] hover:bg-[#e3e7e0] border-black/[0.06] text-[#191c19]'
+                }`}
+              >
+                <span className="flex items-center gap-2 min-w-0">
+                  <SlidersHorizontal
+                    className={`w-4 h-4 shrink-0 ${isDark ? 'text-[#a8f09b]' : 'text-[#2e6c31]'}`}
+                  />
+                  <span className="truncate">{t.moreCustomizationBtn}</span>
+                </span>
+
+                <span className="flex items-center gap-2 shrink-0">
+                  {hasCustomQrStyle && (
+                    <span
+                      className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full ${
+                        isDark
+                          ? 'bg-[#a8f09b]/20 text-[#a8f09b]'
+                          : 'bg-[#2e6c31]/15 text-[#1b5e20]'
+                      }`}
+                    >
+                      {t.customStyleActiveBadge}
+                    </span>
+                  )}
+                  <ChevronDown
+                    className={`w-4 h-4 transition-transform duration-200 ${
+                      showAdvancedStyle ? 'rotate-180' : ''
+                    }`}
+                  />
+                </span>
+              </button>
+
+              {showAdvancedStyle && (
+                isBarcodeMode ? (
+                  <div
+                    data-testid="barcode-advanced-customizer"
+                    className={`pt-3 border-t space-y-3 ${isDark ? 'border-white/[0.06]' : 'border-black/[0.08]'}`}
+                  >
+                    {hasCustomQrStyle && (
+                      <div className="flex justify-end">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            playTapSound();
+                            setTransparentBg(false);
+                            setUseGradient(false);
+                            setGradientColor(DEFAULT_GRADIENT_COLOR);
+                            setHideBarcodeText(false);
+                            setBarcodeGradientPaletteOpen(false);
+                          }}
+                          data-testid="reset-custom-barcode-style"
+                          className={`text-[11px] font-semibold flex items-center gap-1 px-2.5 py-1 rounded-full transition-colors ${
+                            isDark
+                              ? 'bg-[#282a2f] text-[#c4c7c5] hover:text-white'
+                              : 'bg-[#e8ece4] text-[#404943] hover:text-[#191c19]'
+                          }`}
+                        >
+                          <RotateCcw className="w-3 h-3" />
+                          <span>{t.resetCustomStyleBtn}</span>
+                        </button>
+                      </div>
+                    )}
+
+                    <div
+                      className={`rounded-2xl p-3 border space-y-3 ${
+                        isDark
+                          ? 'bg-[#282a2f]/65 border-white/[0.05]'
+                          : 'bg-[#f4f6f2] border-black/[0.06]'
+                      }`}
+                    >
+                      <CompactToggle
+                        label={t.transparentBgLabel}
+                        checked={transparentBg}
+                        isDark={isDark}
+                        testId="barcode-toggle-transparent"
+                        onToggle={() => setTransparentBg((prev) => !prev)}
+                      />
+
+                      <div className={`pt-2.5 border-t ${isDark ? 'border-white/[0.06]' : 'border-black/[0.06]'}`}>
+                        <CompactToggle
+                          label={t.hideBarcodeTextLabel}
+                          checked={hideBarcodeText}
+                          isDark={isDark}
+                          testId="barcode-toggle-hide-text"
+                          onToggle={() => setHideBarcodeText((prev) => !prev)}
+                        />
+                      </div>
+
+                      <div className={`pt-2.5 border-t space-y-2.5 ${isDark ? 'border-white/[0.06]' : 'border-black/[0.06]'}`}>
+                        <div className="flex items-center justify-between gap-2">
+                          <CompactToggle
+                            label={t.gradientLabel}
+                            checked={useGradient}
+                            isDark={isDark}
+                            testId="barcode-toggle-gradient"
+                            onToggle={() => {
+                              if (useGradient) {
+                                setBarcodeGradientPaletteOpen(false);
+                              }
+                              setUseGradient((prev) => !prev);
+                            }}
+                          />
+                          {useGradient && (
+                            <span
+                              className={`h-3 w-12 rounded-full border shrink-0 ${
+                                isDark ? 'border-white/20' : 'border-black/15'
+                              }`}
+                              style={{
+                                background: `linear-gradient(90deg, ${fgColor}, ${gradientColor || DEFAULT_GRADIENT_COLOR})`,
+                              }}
+                              aria-hidden="true"
+                            />
+                          )}
+                        </div>
+
+                        {useGradient && (
+                          <ColorHexInput
+                            label={t.gradientEndColorLabel}
+                            color={gradientColor || DEFAULT_GRADIENT_COLOR}
+                            lang={lang}
+                            theme={theme}
+                            wideSwatch
+                            paletteOpen={barcodeGradientPaletteOpen}
+                            onTogglePalette={() => setBarcodeGradientPaletteOpen((prev) => !prev)}
+                            testId="barcode-gradient-color"
+                            onChange={(nextGrad) => setGradientColor(nextGrad)}
+                          />
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                ) : (
                   <QrStyleCustomizer
                     value={{
                       fgColor,
@@ -1300,9 +1364,9 @@ export function GeneratorView({
                       setCenterColor(next.centerColor);
                     }}
                   />
-                )}
-              </>
-            )}
+                )
+              )}
+            </div>
           </div>
 
           {/* Export & Save Action Buttons */}

@@ -825,8 +825,8 @@ export function CleanQrModal({
               <div
                 className={`rounded-3xl transition-all shadow-xl my-2 border border-black/10 flex items-center justify-center ${
                   isBarcode ? 'w-full max-w-[320px] px-4 py-5 mt-8' : 'p-4 mt-7 sm:mt-5'
-                } ${!isBarcode && transparentBg ? 'bg-checkerboard' : ''}`}
-                style={!isBarcode && transparentBg ? undefined : { backgroundColor: bgColor }}
+                } ${transparentBg ? 'bg-checkerboard' : ''}`}
+                style={transparentBg ? undefined : { backgroundColor: bgColor }}
               >
                 {dataUrl ? (
                   <img

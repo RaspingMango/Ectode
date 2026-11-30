@@ -1180,8 +1180,18 @@ test('applyGradientToBarcodeSvg applies continuous horizontal gradient across mu
   const groupFills = gradientSvg.match(/fill="url\(#ectode-barcode-grad\)"/g) || [];
   assert.equal(groupFills.length, 3);
 
-  const solidKey = getQrStyleCacheKey({ fgColor: '#2a95bf', bgColor: '#ffffff', useGradient: false });
-  const gradKey = getQrStyleCacheKey({ fgColor: '#2a95bf', bgColor: '#ffffff', useGradient: true, gradientColor: '#a54a4a' });
+  const sampleTransparentBarcodeSvg = [
+    '<svg width="312px" height="156px" x="0px" y="0px" viewBox="0 0 312 156" xmlns="http://www.w3.org/2000/svg" version="1.1">',
+    '<rect x="0" y="0" width="312" height="156" style="fill:transparent;"/>',
+    '<g transform="translate(16, 10)" style="fill:#000000;"><rect x="0" y="0" width="3" height="120"/></g>',
+    '</svg>',
+  ].join('');
+  const transparentGradSvg = applyGradientToBarcodeSvg(sampleTransparentBarcodeSvg, '#2a95bf', '#a54a4a');
+  assert.match(transparentGradSvg, /<rect x="0" y="0" width="312" height="156" style="fill:transparent;"\/>/);
+  assert.match(transparentGradSvg, /<g transform="translate\(16, 10\)"\s+fill="url\(#ectode-barcode-grad\)">/);
+
+  const solidKey = getQrStyleCacheKey({ fgColor: '#2a95bf', bgColor: '#ffffff', transparentBg: false, useGradient: false });
+  const gradKey = getQrStyleCacheKey({ fgColor: '#2a95bf', bgColor: '#ffffff', transparentBg: true, useGradient: true, gradientColor: '#a54a4a' });
   assert.notEqual(solidKey, gradKey);
 
   const editedBarcodeDraft = buildCodeEditorDraft({
@@ -1199,6 +1209,7 @@ test('applyGradientToBarcodeSvg applies continuous horizontal gradient across mu
       style: {
         fgColor: '#2a95bf',
         bgColor: '#ffffff',
+        transparentBg: true,
         useGradient: true,
         gradientColor: '#a54a4a',
       },
@@ -1206,6 +1217,7 @@ test('applyGradientToBarcodeSvg applies continuous horizontal gradient across mu
   });
   assert.equal(editedBarcodeDraft.template, 'barcode');
   assert.equal(editedBarcodeDraft.barcodeFormat, 'EAN_13');
+  assert.equal(editedBarcodeDraft.transparentBg, true);
   assert.equal(editedBarcodeDraft.useGradient, true);
   assert.equal(editedBarcodeDraft.gradientColor, '#a54a4a');
 });
@@ -1245,6 +1257,7 @@ test('computeGeneratorDirtyState detects unsaved edits accurately across Create 
     transparentBg: false,
     useGradient: false,
     gradientColor: DEFAULT_GRADIENT_COLOR,
+    hideBarcodeText: false,
     borderStyle: 'square' as const,
     borderColor: undefined,
     centerStyle: 'square' as const,
@@ -1367,6 +1380,96 @@ test('AI translation notice shows only for AI-translated languages, avoids multi
   assert.equal(/法语|德语|西班牙语/.test(TRANSLATIONS.zh.aiTranslationNoticeDesc), false);
   assert.equal(/프랑스어|독일어|스페인어/.test(TRANSLATIONS.ko.aiTranslationNoticeDesc), false);
   assert.equal(/フランス語|ドイツ語|スペイン語/.test(TRANSLATIONS.ja.aiTranslationNoticeDesc), false);
+});
+
+test('hideBarcodeText updates cache key, preserves editor draft, triggers dirty state, and is localized', () => {
+  const keyWithText = getQrStyleCacheKey({ fgColor: '#000000', bgColor: '#ffffff', hideBarcodeText: false });
+  const keyWithoutText = getQrStyleCacheKey({ fgColor: '#000000', bgColor: '#ffffff', hideBarcodeText: true });
+  assert.notEqual(keyWithText, keyWithoutText);
+  assert.equal(hasAdvancedQrCustomization({ hideBarcodeText: true }), true);
+
+  const editedDraft = buildCodeEditorDraft({
+    rawContent: '4607004650932',
+    existingItem: {
+      id: 'bc-notext-1',
+      title: 'No Text EAN-13',
+      rawContent: '4607004650932',
+      folderId: 'loyalty',
+      dataType: 'loyalty',
+      codeFormat: 'EAN_13',
+      createdAt: 2000,
+      isFavorite: false,
+      source: 'generated',
+      style: {
+        fgColor: '#000000',
+        bgColor: '#ffffff',
+        hideBarcodeText: true,
+      },
+    },
+  });
+  assert.equal(editedDraft.hideBarcodeText, true);
+
+  const defaultSample = getSampleBarcodeValue('CODE_128');
+  const matchingEditState = {
+    template: editedDraft.template,
+    textContent: editedDraft.textContent,
+    urlContent: editedDraft.urlContent,
+    wifiSsid: editedDraft.wifiSsid,
+    wifiPass: editedDraft.wifiPass,
+    wifiAuth: editedDraft.wifiAuth,
+    wifiHidden: editedDraft.wifiHidden,
+    ticketEvent: editedDraft.ticketEvent,
+    ticketSeat: editedDraft.ticketSeat,
+    ticketCode: editedDraft.ticketCode,
+    loyaltyStore: editedDraft.loyaltyStore,
+    loyaltyNumber: editedDraft.loyaltyNumber,
+    barcodeFormat: editedDraft.barcodeFormat,
+    barcodeValue: editedDraft.barcodeValue,
+    vcardName: editedDraft.vcardName,
+    vcardPhone: editedDraft.vcardPhone,
+    vcardEmail: editedDraft.vcardEmail,
+    vcardOrg: editedDraft.vcardOrg,
+    phoneNumber: editedDraft.phoneNumber,
+    emailAddress: editedDraft.emailAddress,
+    title: editedDraft.title,
+    titleManuallyEdited: true,
+    folderId: editedDraft.folderId,
+    folderManuallyEdited: true,
+    notes: editedDraft.notes,
+    fgColor: editedDraft.fgColor,
+    bgColor: editedDraft.bgColor,
+    ecc: editedDraft.ecc,
+    shapeStyle: editedDraft.shapeStyle,
+    transparentBg: editedDraft.transparentBg,
+    useGradient: editedDraft.useGradient,
+    gradientColor: editedDraft.gradientColor,
+    hideBarcodeText: editedDraft.hideBarcodeText,
+    borderStyle: editedDraft.borderStyle,
+    borderColor: editedDraft.borderColor,
+    centerStyle: editedDraft.centerStyle,
+    centerColor: editedDraft.centerColor,
+  };
+
+  assert.equal(
+    computeGeneratorDirtyState({
+      current: matchingEditState,
+      editDraft: editedDraft,
+      defaultBarcodeSample: defaultSample,
+    }),
+    false
+  );
+  assert.equal(
+    computeGeneratorDirtyState({
+      current: { ...matchingEditState, hideBarcodeText: false },
+      editDraft: editedDraft,
+      defaultBarcodeSample: defaultSample,
+    }),
+    true
+  );
+
+  for (const lang of ['ru', 'en', 'fr', 'de', 'es', 'pt', 'it', 'zh', 'ko', 'ja'] as const) {
+    assert.ok(TRANSLATIONS[lang].hideBarcodeTextLabel.trim().length > 0);
+  }
 });
 
 

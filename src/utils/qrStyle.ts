@@ -40,6 +40,7 @@ export interface QrCustomStyle {
   transparentBg?: boolean;
   useGradient?: boolean;
   gradientColor?: string;
+  hideBarcodeText?: boolean;
   borderStyle?: QrBorderStyle;
   borderColor?: string;
   centerStyle?: QrCenterStyle;
@@ -55,6 +56,7 @@ export interface ResolvedQrCustomStyle {
   transparentBg: boolean;
   useGradient: boolean;
   gradientColor: string;
+  hideBarcodeText: boolean;
   borderStyle: QrBorderStyle;
   borderColor: string;
   centerStyle: QrCenterStyle;
@@ -107,6 +109,7 @@ export function normalizeQrCustomStyle(style?: QrCustomStyle | null): ResolvedQr
     transparentBg: Boolean(style?.transparentBg),
     useGradient: Boolean(style?.useGradient),
     gradientColor: style?.gradientColor || DEFAULT_GRADIENT_COLOR,
+    hideBarcodeText: Boolean(style?.hideBarcodeText),
     borderStyle: style?.borderStyle || 'square',
     borderColor: style?.borderColor || fgColor,
     centerStyle: style?.centerStyle || 'square',
@@ -120,6 +123,7 @@ export function hasAdvancedQrCustomization(style?: QrCustomStyle | null): boolea
     s.shapeStyle !== 'square' ||
     s.transparentBg ||
     s.useGradient ||
+    s.hideBarcodeText ||
     s.borderStyle !== 'square' ||
     s.centerStyle !== 'square' ||
     s.borderColor.toLowerCase() !== s.fgColor.toLowerCase() ||
@@ -137,6 +141,7 @@ export function getQrStyleCacheKey(style?: QrCustomStyle | null): string {
     s.shapeStyle,
     s.transparentBg ? '1' : '0',
     s.useGradient ? `g:${s.gradientColor.toLowerCase()}` : '0',
+    s.hideBarcodeText ? 'nt' : 't',
     s.borderStyle,
     s.borderColor.toLowerCase(),
     s.centerStyle,

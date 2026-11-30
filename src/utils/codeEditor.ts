@@ -58,6 +58,7 @@ export interface CodeEditorDraft {
   transparentBg: boolean;
   useGradient: boolean;
   gradientColor: string;
+  hideBarcodeText: boolean;
   borderStyle: QrBorderStyle;
   borderColor?: string;
   centerStyle: QrCenterStyle;
@@ -243,6 +244,7 @@ export function buildCodeEditorDraft(params: {
     transparentBg: Boolean(params.existingItem?.style?.transparentBg),
     useGradient: Boolean(params.existingItem?.style?.useGradient),
     gradientColor: params.existingItem?.style?.gradientColor ?? DEFAULT_GRADIENT_COLOR,
+    hideBarcodeText: Boolean(params.existingItem?.style?.hideBarcodeText),
     borderStyle: params.existingItem?.style?.borderStyle ?? 'square',
     borderColor: params.existingItem?.style?.borderColor,
     centerStyle: params.existingItem?.style?.centerStyle ?? 'square',
@@ -349,6 +351,7 @@ export interface GeneratorDirtyCheckState {
   transparentBg: boolean;
   useGradient: boolean;
   gradientColor: string;
+  hideBarcodeText: boolean;
   borderStyle: QrBorderStyle;
   borderColor?: string;
   centerStyle: QrCenterStyle;
@@ -408,6 +411,7 @@ export function computeGeneratorDirtyState(params: {
     ) {
       return true;
     }
+    if (current.hideBarcodeText !== Boolean(editDraft.hideBarcodeText)) return true;
     if (current.borderStyle !== editDraft.borderStyle) return true;
     if (normOptHex(current.borderColor) !== normOptHex(editDraft.borderColor)) return true;
     if (current.centerStyle !== editDraft.centerStyle) return true;
@@ -465,6 +469,7 @@ export function computeGeneratorDirtyState(params: {
   }
   if (current.shapeStyle !== 'square') return true;
   if (current.transparentBg) return true;
+  if (current.hideBarcodeText) return true;
   if (current.borderStyle !== 'square' || Boolean(current.borderColor)) return true;
   if (current.centerStyle !== 'square' || Boolean(current.centerColor)) return true;
 

@@ -311,6 +311,7 @@ export const ko_kr: TranslationSchema = {
   shapeColorInputLabel: '모듈 색상',
   gradientLabel: '그라데이션',
   gradientEndColorLabel: '그라데이션 끝 색상',
+  hideBarcodeTextLabel: '값 텍스트 숨기기',
   borderStyleLabel: '테두리 스타일',
   borderColorLabel: '테두리 색상',
   centerStyleLabel: '중앙 스타일',

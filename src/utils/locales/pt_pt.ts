@@ -311,6 +311,7 @@ export const pt_pt: TranslationSchema = {
   shapeColorInputLabel: 'Cor dos módulos',
   gradientLabel: 'Gradiente',
   gradientEndColorLabel: 'Cor do gradiente',
+  hideBarcodeTextLabel: 'Ocultar texto do valor',
   borderStyleLabel: 'Estilo das bordas',
   borderColorLabel: 'Cor das bordas',
   centerStyleLabel: 'Estilo dos centros',

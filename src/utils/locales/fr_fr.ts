@@ -311,6 +311,7 @@ export const fr_fr: TranslationSchema = {
   shapeColorInputLabel: 'Couleur des modules',
   gradientLabel: 'Dégradé',
   gradientEndColorLabel: 'Couleur du dégradé',
+  hideBarcodeTextLabel: 'Masquer le texte de valeur',
   borderStyleLabel: 'Style des bordures',
   borderColorLabel: 'Couleur des bordures',
   centerStyleLabel: 'Style des centres',

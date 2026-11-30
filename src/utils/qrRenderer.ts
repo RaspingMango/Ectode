@@ -127,6 +127,8 @@ export async function generateQrDataUrl(
 
     const { barWidth, barHeight, fontSize, pixelMargin } = getBarcodeDimensions(opts.width, opts.margin);
     const useTransparent = Boolean(opts.transparentBg) && opts.imageFormat !== 'jpeg';
+    const showBarcodeText =
+      options.displayValue !== undefined ? options.displayValue : !opts.hideBarcodeText;
 
     if (opts.useGradient) {
       const gradStart = normalizeHexColor(opts.fgColor, '#000000');
@@ -140,7 +142,7 @@ export async function generateQrDataUrl(
         width: barWidth,
         height: barHeight,
         margin: pixelMargin,
-        displayValue: opts.displayValue,
+        displayValue: showBarcodeText,
         font: 'monospace',
         fontOptions: 'bold',
         fontSize,
@@ -184,7 +186,7 @@ export async function generateQrDataUrl(
       width: barWidth,
       height: barHeight,
       margin: pixelMargin,
-      displayValue: opts.displayValue,
+      displayValue: showBarcodeText,
       font: 'monospace',
       fontOptions: 'bold',
       fontSize,
@@ -246,6 +248,8 @@ export async function generateQrSvg(
 
     const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
     const { barWidth, barHeight, fontSize, pixelMargin } = getBarcodeDimensions(opts.width, opts.margin);
+    const showBarcodeText =
+      options.displayValue !== undefined ? options.displayValue : !opts.hideBarcodeText;
     JsBarcode(svg, validation.normalizedValue, {
       format: getJsBarcodeFormat(opts.codeFormat),
       lineColor: opts.fgColor,
@@ -253,7 +257,7 @@ export async function generateQrSvg(
       width: barWidth,
       height: barHeight,
       margin: pixelMargin,
-      displayValue: opts.displayValue,
+      displayValue: showBarcodeText,
       font: 'monospace',
       fontOptions: 'bold',
       fontSize,

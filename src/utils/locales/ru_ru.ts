@@ -311,6 +311,7 @@ export const ru_ru: TranslationSchema = {
   shapeColorInputLabel: 'Цвет модулей',
   gradientLabel: 'Градиент',
   gradientEndColorLabel: 'Второй цвет градиента',
+  hideBarcodeTextLabel: 'Скрыть текст значения',
   borderStyleLabel: 'Стиль рамок',
   borderColorLabel: 'Цвет рамок',
   centerStyleLabel: 'Стиль центров',

@@ -339,6 +339,7 @@ export interface TranslationSchema {
   shapeColorInputLabel: string;
   gradientLabel: string;
   gradientEndColorLabel: string;
+  hideBarcodeTextLabel: string;
   borderStyleLabel: string;
   borderColorLabel: string;
   centerStyleLabel: string;

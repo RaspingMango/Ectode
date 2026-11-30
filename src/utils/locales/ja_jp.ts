@@ -311,6 +311,7 @@ export const ja_jp: TranslationSchema = {
   shapeColorInputLabel: 'モジュールの色',
   gradientLabel: 'グラデーション',
   gradientEndColorLabel: 'グラデーション終点色',
+  hideBarcodeTextLabel: '値のテキストを非表示',
   borderStyleLabel: '外枠のスタイル',
   borderColorLabel: '外枠の色',
   centerStyleLabel: '中心のスタイル',

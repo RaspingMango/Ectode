@@ -311,6 +311,7 @@ export const it_it: TranslationSchema = {
   shapeColorInputLabel: 'Colore moduli',
   gradientLabel: 'Sfumatura',
   gradientEndColorLabel: 'Colore sfumatura',
+  hideBarcodeTextLabel: 'Nascondi testo del valore',
   borderStyleLabel: 'Stile bordi',
   borderColorLabel: 'Colore bordi',
   centerStyleLabel: 'Stile centri',
