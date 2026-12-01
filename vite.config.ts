@@ -17,8 +17,16 @@ function stripAiStudioPublicAssets(): Plugin {
   };
 }
 
+function normalizeViteBasePath(raw?: string): string {
+  const trimmed = (raw || '').trim();
+  if (!trimmed || trimmed === '/') return '/';
+  const withLeading = trimmed.startsWith('/') ? trimmed : `/${trimmed}`;
+  return withLeading.endsWith('/') ? withLeading : `${withLeading}/`;
+}
+
 export default defineConfig(() => {
   return {
+    base: normalizeViteBasePath(process.env.VITE_BASE_PATH),
     plugins: [react(), tailwindcss(), stripAiStudioPublicAssets()],
     resolve: {
       alias: {
