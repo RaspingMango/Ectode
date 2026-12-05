@@ -48,6 +48,9 @@ import {
   saveSoundEnabled,
   loadHapticEnabled,
   saveHapticEnabled,
+  loadShowWarnings,
+  saveShowWarnings,
+  shouldPromptLeaveWarning,
 } from './utils/storage';
 import {
   playScanSuccessSound,
@@ -73,8 +76,12 @@ import {
 } from './utils/screenCapture';
 import { shouldSuspendCamera } from './utils/nativeCamera';
 import { isNativeLinkPlatform, openExternalUrl } from './utils/nativeLinks';
+import { isTurnstileSupportedPlatform } from './utils/brightness';
 import { Language, TRANSLATIONS, getInitialLanguage, saveLanguagePreference } from './utils/i18n';
 import { ThemeMode, getInitialTheme, applyTheme } from './utils/theme';
+import { PWAInstallButton } from './components/PWAInstallButton';
+import { OfflineIndicator } from './components/OfflineIndicator';
+import { PWA_OFFLINE_READY_EVENT } from './utils/pwa';
 
 type AppTab = 'scanner' | 'gallery' | 'generator' | 'settings';
 
@@ -86,6 +93,7 @@ export default function App() {
   const [folders, setFolders] = useState<Folder[]>(() => loadStoredFolders());
   const [demoMode, setDemoMode] = useState<boolean>(() => loadDemoMode());
   const [showGalleryBadge, setShowGalleryBadge] = useState<boolean>(() => loadShowGalleryBadge());
+  const [showWarnings, setShowWarnings] = useState<boolean>(() => loadShowWarnings());
   const [downloadFormat, setDownloadFormat] = useState<DownloadImageFormat>(() => loadDownloadFormat());
   const [hapticEnabled, setHapticEnabled] = useState<boolean>(() => {
     const initial = loadHapticEnabled();
@@ -107,6 +115,7 @@ export default function App() {
   const [editorSessionKey, setEditorSessionKey] = useState<number>(0);
   const [editReturnTab, setEditReturnTab] = useState<AppTab>('scanner');
   const [unsavedLeaveModalOpen, setUnsavedLeaveModalOpen] = useState(false);
+  const [dontShowLeaveWarningAgain, setDontShowLeaveWarningAgain] = useState(false);
   const generatorDirtyRef = useRef(false);
   const generatorSaveRef = useRef<(() => boolean) | null>(null);
   const pendingLeaveActionRef = useRef<(() => void) | null>(null);
@@ -239,6 +248,20 @@ export default function App() {
     };
   }, []);
 
+  const latestLangRef = useRef(lang);
+  latestLangRef.current = lang;
+
+  useEffect(() => {
+    const handleOfflineReady = () => {
+      const text = TRANSLATIONS[latestLangRef.current].pwaOfflineReadyToast;
+      setStatusToast(text);
+    };
+    window.addEventListener(PWA_OFFLINE_READY_EVENT, handleOfflineReady);
+    return () => {
+      window.removeEventListener(PWA_OFFLINE_READY_EVENT, handleOfflineReady);
+    };
+  }, []);
+
   useEffect(() => {
     if (!isNativeScreenCapturePlatform()) return;
     let disposed = false;
@@ -363,8 +386,9 @@ export default function App() {
     setCleanModalOpen(true);
   };
 
-  // Open turnstile mode directly from gallery card
+  // Open turnstile mode directly from gallery card (native mobile only)
   const handleOpenTurnstile = (item: StoredQrItem) => {
+    if (!isTurnstileSupportedPlatform()) return;
     setTurnstileTarget(item);
     setTurnstileModalOpen(true);
   };
@@ -386,9 +410,21 @@ export default function App() {
     generatorSaveRef.current = handler;
   }, []);
 
+  const handleDisableWarnings = useCallback(() => {
+    setShowWarnings(false);
+    saveShowWarnings(false);
+  }, []);
+
   const requestLeaveGenerator = (action: () => void) => {
-    if (activeTab === 'generator' && generatorDirtyRef.current) {
+    if (
+      shouldPromptLeaveWarning({
+        activeTab,
+        isGeneratorDirty: generatorDirtyRef.current,
+        showWarnings,
+      })
+    ) {
       pendingLeaveActionRef.current = action;
+      setDontShowLeaveWarningAgain(false);
       setUnsavedLeaveModalOpen(true);
       return;
     }
@@ -398,6 +434,7 @@ export default function App() {
   const handleStayInGenerator = () => {
     playTapSound();
     pendingLeaveActionRef.current = null;
+    setDontShowLeaveWarningAgain(false);
     setUnsavedLeaveModalOpen(false);
   };
 
@@ -405,12 +442,17 @@ export default function App() {
     playTapSound();
     const saved = generatorSaveRef.current?.() ?? false;
     if (!saved) {
+      setDontShowLeaveWarningAgain(false);
       setUnsavedLeaveModalOpen(false);
       return;
+    }
+    if (dontShowLeaveWarningAgain) {
+      handleDisableWarnings();
     }
     const pending = pendingLeaveActionRef.current;
     pendingLeaveActionRef.current = null;
     generatorDirtyRef.current = false;
+    setDontShowLeaveWarningAgain(false);
     setUnsavedLeaveModalOpen(false);
     pending?.();
   };
@@ -418,9 +460,13 @@ export default function App() {
   const handleConfirmDiscardGenerator = () => {
     playTapSound();
     triggerHaptic(20);
+    if (dontShowLeaveWarningAgain) {
+      handleDisableWarnings();
+    }
     const pending = pendingLeaveActionRef.current;
     pendingLeaveActionRef.current = null;
     generatorDirtyRef.current = false;
+    setDontShowLeaveWarningAgain(false);
     setUnsavedLeaveModalOpen(false);
     pending?.();
   };
@@ -567,8 +613,10 @@ export default function App() {
             </div>
           </button>
 
-          {/* Right Header Action Icons: Settings, Sound, About */}
+          {/* Right Header Action Icons: PWA Install, Settings, Sound, About */}
           <div className="flex items-center gap-1.5 sm:gap-2">
+            <PWAInstallButton lang={lang} theme={theme} variant="header" />
+
             {/* Settings Quick Button */}
             <button
               onClick={() => {
@@ -632,6 +680,8 @@ export default function App() {
         </div>
       </header>
 
+      <OfflineIndicator lang={lang} theme={theme} />
+
       {/* Main Screen Content View */}
       <main className="flex-1 pb-32 pt-2">
         {activeTab === 'scanner' && (
@@ -659,6 +709,8 @@ export default function App() {
             folders={folders}
             lang={lang}
             theme={theme}
+            showWarnings={showWarnings}
+            onDisableWarnings={handleDisableWarnings}
             onSelectItem={handleSelectItemFromGallery}
             onOpenTurnstile={handleOpenTurnstile}
             onToggleFavorite={handleToggleFavorite}
@@ -734,6 +786,14 @@ export default function App() {
               setShowGalleryBadge((prev) => {
                 const next = !prev;
                 saveShowGalleryBadge(next);
+                return next;
+              });
+            }}
+            showWarnings={showWarnings}
+            onToggleShowWarnings={() => {
+              setShowWarnings((prev) => {
+                const next = !prev;
+                saveShowWarnings(next);
                 return next;
               });
             }}
@@ -934,7 +994,7 @@ export default function App() {
       )}
 
       {/* Turnstile High Brightness Fullscreen Modal */}
-      {turnstileTarget && (
+      {isTurnstileSupportedPlatform() && turnstileTarget && (
         <TurnstileModal
           isOpen={turnstileModalOpen}
           onClose={() => {
@@ -982,7 +1042,7 @@ export default function App() {
                   <span className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${
                     theme === 'dark' ? 'bg-[#244927] text-[#a8f09b]' : 'bg-[#e8f5e9] text-[#2e6c31]'
                   }`}>
-                    v1.5.1
+                    v1.5.2
                   </span>
                 </div>
               </div>
@@ -1123,6 +1183,23 @@ export default function App() {
                 <X className="w-4 h-4" />
               </button>
             </div>
+
+            <label
+              className={`flex items-center gap-2.5 cursor-pointer select-none pt-1 text-xs font-medium ${
+                theme === 'dark' ? 'text-[#c4c7c5]' : 'text-[#404943]'
+              }`}
+            >
+              <input
+                type="checkbox"
+                data-testid="unsaved-dont-show-again"
+                checked={dontShowLeaveWarningAgain}
+                onChange={(e) => setDontShowLeaveWarningAgain(e.target.checked)}
+                className={`w-4 h-4 rounded cursor-pointer shrink-0 ${
+                  theme === 'dark' ? 'accent-[#a8f09b]' : 'accent-[#2e6c31]'
+                }`}
+              />
+              <span>{t.dontShowAgainLabel}</span>
+            </label>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
               <button

@@ -17,6 +17,7 @@ const LEGACY_SHOW_GALLERY_BADGE_KEY = 'ecode_show_gallery_badge_v1';
 const STORAGE_DOWNLOAD_FORMAT_KEY = 'ectode_download_format_v1';
 export const STORAGE_SOUND_ENABLED_KEY = 'ectode_sound_enabled_v1';
 export const STORAGE_HAPTIC_ENABLED_KEY = 'ectode_haptic_enabled_v1';
+export const STORAGE_SHOW_WARNINGS_KEY = 'ectode_show_warnings_v1';
 
 export const SEED_ITEMS: StoredQrItem[] = [
   {
@@ -239,4 +240,36 @@ export function saveHapticEnabled(enabled: boolean, storage?: KeyValueStorageLik
   } catch (e) {
     console.error('Failed to save haptic setting to localStorage:', e);
   }
+}
+
+export function loadShowWarnings(storage?: KeyValueStorageLike): boolean {
+  try {
+    const store = resolveDefaultStorage(storage);
+    if (!store) return true;
+    return parseBooleanSetting(store.getItem(STORAGE_SHOW_WARNINGS_KEY), true);
+  } catch {
+    return true;
+  }
+}
+
+export function saveShowWarnings(enabled: boolean, storage?: KeyValueStorageLike): void {
+  try {
+    const store = resolveDefaultStorage(storage);
+    if (!store) return;
+    store.setItem(STORAGE_SHOW_WARNINGS_KEY, enabled ? 'true' : 'false');
+  } catch (e) {
+    console.error('Failed to save warning visibility setting to localStorage:', e);
+  }
+}
+
+export function shouldPromptLeaveWarning(params: {
+  activeTab: string;
+  isGeneratorDirty: boolean;
+  showWarnings: boolean;
+}): boolean {
+  return Boolean(params.activeTab === 'generator' && params.isGeneratorDirty && params.showWarnings);
+}
+
+export function shouldPromptDeleteWarning(showWarnings: boolean): boolean {
+  return Boolean(showWarnings);
 }

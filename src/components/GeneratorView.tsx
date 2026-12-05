@@ -48,6 +48,7 @@ import {
 import { generateQrDataUrl, downloadQr, copyQrToClipboard } from '../utils/qrRenderer';
 import { TurnstileModal } from './TurnstileModal';
 import { playTapSound, triggerHaptic } from '../utils/audio';
+import { isTurnstileSupportedPlatform } from '../utils/brightness';
 import { Language, TRANSLATIONS, getLocalizedFolderName } from '../utils/i18n';
 import { ThemeMode } from '../utils/theme';
 import { FolderSelect } from './FolderSelect';
@@ -63,6 +64,7 @@ import {
   QrShapeStyle,
   hasAdvancedQrCustomization,
 } from '../utils/qrStyle';
+import { useMouseHorizontalScroll } from '../hooks/useMouseHorizontalScroll';
 
 interface GeneratorViewProps {
   folders: Folder[];
@@ -156,9 +158,11 @@ export function GeneratorView({
   // Status & Previews
   const [previewDataUrl, setPreviewDataUrl] = useState<string>('');
   const [showTurnstile, setShowTurnstile] = useState(false);
+  const showTurnstileMode = isTurnstileSupportedPlatform();
   const [savedSuccess, setSavedSuccess] = useState(false);
   const [copiedImage, setCopiedImage] = useState(false);
   const [isDownloaded, setIsDownloaded] = useState(false);
+  const templateStripScroll = useMouseHorizontalScroll<HTMLDivElement>();
 
   const activeCodeFormat: CodeFormat = template === 'barcode' ? barcodeFormat : 'QR_CODE';
   const isBarcodeMode = is1DBarcodeFormat(activeCodeFormat);
@@ -663,7 +667,12 @@ export function GeneratorView({
       )}
 
       {/* Material You 3 Filter Chips for Templates */}
-      <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none">
+      <div
+        ref={templateStripScroll.containerRef}
+        data-testid="template-chips-scroll"
+        {...templateStripScroll.scrollHandlers}
+        className={`flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none ${templateStripScroll.dragClassName}`}
+      >
         {templatesList.map((tItem) => {
           const Icon = tItem.icon;
           const isSelected = template === tItem.id;
@@ -1077,23 +1086,25 @@ export function GeneratorView({
               <Sparkles className={`w-4 h-4 ${isDark ? 'text-[#a8f09b]' : 'text-[#2e6c31]'}`} />
               {t.liveVectorPreview}
             </span>
-            <button
-              type="button"
-              onClick={() => {
-                if (!canGenerate) return;
-                playTapSound();
-                setShowTurnstile(true);
-              }}
-              disabled={!canGenerate}
-              className={`px-3 py-1.5 rounded-full disabled:opacity-40 text-xs font-semibold flex items-center gap-1 transition-colors active:scale-95 ${
-                isDark
-                  ? 'bg-[#244927] hover:bg-[#2f5c33] text-[#c4fbb8]'
-                  : 'bg-[#e8f5e9] hover:bg-[#d7eed9] text-[#1b5e20]'
-              }`}
-            >
-              <Maximize2 className={`w-3 h-3 ${isDark ? 'text-[#a8f09b]' : 'text-[#2e6c31]'}`} />
-              <span>{t.turnstileBtn}</span>
-            </button>
+            {showTurnstileMode && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (!canGenerate) return;
+                  playTapSound();
+                  setShowTurnstile(true);
+                }}
+                disabled={!canGenerate}
+                className={`px-3 py-1.5 rounded-full disabled:opacity-40 text-xs font-semibold flex items-center gap-1 transition-colors active:scale-95 ${
+                  isDark
+                    ? 'bg-[#244927] hover:bg-[#2f5c33] text-[#c4fbb8]'
+                    : 'bg-[#e8f5e9] hover:bg-[#d7eed9] text-[#1b5e20]'
+                }`}
+              >
+                <Maximize2 className={`w-3 h-3 ${isDark ? 'text-[#a8f09b]' : 'text-[#2e6c31]'}`} />
+                <span>{t.turnstileBtn}</span>
+              </button>
+            )}
           </div>
 
           {/* Clean Preview Center Card */}
@@ -1423,15 +1434,17 @@ export function GeneratorView({
         </div>
       </div>
 
-      <TurnstileModal
-        isOpen={showTurnstile}
-        onClose={() => setShowTurnstile(false)}
-        title={customTitle || 'Ectode'}
-        rawContent={rawQrString}
-        codeFormat={activeCodeFormat}
-        folderName={getLocalizedFolderName(selectedFolderId, folders.find((f) => f.id === selectedFolderId)?.name || '', lang)}
-        lang={lang}
-      />
+      {showTurnstileMode && (
+        <TurnstileModal
+          isOpen={showTurnstile}
+          onClose={() => setShowTurnstile(false)}
+          title={customTitle || 'Ectode'}
+          rawContent={rawQrString}
+          codeFormat={activeCodeFormat}
+          folderName={getLocalizedFolderName(selectedFolderId, folders.find((f) => f.id === selectedFolderId)?.name || '', lang)}
+          lang={lang}
+        />
+      )}
     </div>
   );
 }

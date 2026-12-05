@@ -114,13 +114,30 @@ html.light .bg-\[\#33353a\] {
   background-color: #e2e6df !important;
 }
 
+html.light .hover\:bg-\[\#1e1f23\]:hover {
+  background-color: #f4f7f1 !important;
+}
+
+html.light .hover\:bg-\[\#24262b\]:hover {
+  background-color: #f7f9f5 !important;
+}
+
+html.light .hover\:bg-\[\#282a2f\]:hover {
+  background-color: #e8ece5 !important;
+}
+
+html.light .hover\:bg-\[\#33353a\]:hover {
+  background-color: #dde3da !important;
+}
+
 html.light .bg-white\/\[0\.04\],
 html.light .bg-white\/\[0\.08\] {
   background-color: rgba(0, 0, 0, 0.05) !important;
   color: #191c19 !important;
 }
 
-html.light .text-\[\#e3e2e6\] {
+html.light .text-\[\#e3e2e6\],
+html.light .hover\:text-\[\#e3e2e6\]:hover {
   color: #191c19 !important;
 }
 

@@ -7,6 +7,14 @@ interface ScreenBrightnessPlugin {
 
 const ScreenBrightness = registerPlugin<ScreenBrightnessPlugin>('ScreenBrightness');
 
+export function shouldShowTurnstileMode(isNativePlatform: boolean): boolean {
+  return Boolean(isNativePlatform);
+}
+
+export function isTurnstileSupportedPlatform(): boolean {
+  return shouldShowTurnstileMode(Capacitor.isNativePlatform());
+}
+
 export async function enableMaxTurnstileBrightness(): Promise<number> {
   if (!Capacitor.isNativePlatform()) return -1;
   try {

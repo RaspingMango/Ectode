@@ -12,6 +12,7 @@ import {
   Check,
   Info,
   AlertCircle,
+  AlertTriangle,
   Github,
   ExternalLink,
   Hash,
@@ -32,13 +33,19 @@ import {
 import { isNativeLinkPlatform, openExternalUrl } from '../utils/nativeLinks';
 import { ThemeMode } from '../utils/theme';
 import { DownloadImageFormat, DOWNLOAD_IMAGE_FORMATS } from '../utils/qrLogic';
-import { playTapSound, setAudioPreferences, triggerHaptic } from '../utils/audio';
+import {
+  isHapticSupportedPlatform,
+  playTapSound,
+  setAudioPreferences,
+  triggerHaptic,
+} from '../utils/audio';
 import {
   isQuickTilesNativePlatform,
   requestPinQuickTile,
   buildTilePinOutcomeMessage,
   type QuickActionType,
 } from '../utils/quickActions';
+import { PWAInstallButton } from './PWAInstallButton';
 
 interface SettingsViewProps {
   lang: Language;
@@ -51,6 +58,8 @@ interface SettingsViewProps {
   onToggleHaptic: () => void;
   showGalleryBadge: boolean;
   onToggleGalleryBadge: () => void;
+  showWarnings: boolean;
+  onToggleShowWarnings: () => void;
   downloadFormat: DownloadImageFormat;
   onDownloadFormatChange: (format: DownloadImageFormat) => void;
   onExportBackup: () => void;
@@ -70,6 +79,8 @@ export function SettingsView({
   onToggleHaptic,
   showGalleryBadge,
   onToggleGalleryBadge,
+  showWarnings,
+  onToggleShowWarnings,
   downloadFormat,
   onDownloadFormatChange,
   onExportBackup,
@@ -81,6 +92,7 @@ export function SettingsView({
   const [importError, setImportError] = useState<string | null>(null);
   const [pinningTile, setPinningTile] = useState<QuickActionType | null>(null);
   const isNativeAndroid = isQuickTilesNativePlatform();
+  const showHapticSetting = isHapticSupportedPlatform();
 
   const handlePinQuickTile = async (tile: QuickActionType) => {
     playTapSound();
@@ -281,6 +293,53 @@ export function SettingsView({
             <div
               className={`w-5 h-5 rounded-full transition-transform ${
                 showGalleryBadge
+                  ? isDark ? 'translate-x-5 bg-[#0b3810]' : 'translate-x-5 bg-white'
+                  : 'translate-x-0 bg-white'
+              }`}
+            />
+          </button>
+        </div>
+
+        {/* Show Warnings Toggle */}
+        <div className={`flex items-center justify-between py-1 pt-3 border-t ${
+          isDark ? 'border-white/[0.04]' : 'border-black/[0.06]'
+        }`}>
+          <div className="flex items-center gap-3 pr-2">
+            <div className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 ${
+              showWarnings
+                ? isDark ? 'bg-[#244927] text-[#a8f09b]' : 'bg-[#e8f5e9] text-[#2e6c31]'
+                : isDark ? 'bg-[#282a2f] text-[#8e918f]' : 'bg-[#e9ece5] text-[#575a56]'
+            }`}>
+              <AlertTriangle className="w-4 h-4" />
+            </div>
+            <div>
+              <div className="font-semibold text-xs leading-tight">
+                {t.showWarningsTitle}
+              </div>
+              <p className={`text-[10px] mt-0.5 ${isDark ? 'text-[#8e918f]' : 'text-[#575a56]'}`}>
+                {t.showWarningsDesc}
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            data-testid="toggle-show-warnings"
+            onClick={() => {
+              playTapSound();
+              onToggleShowWarnings();
+            }}
+            className={`w-12 h-7 rounded-full transition-colors relative p-1 shrink-0 ${
+              showWarnings
+                ? isDark ? 'bg-[#a8f09b]' : 'bg-[#2e6c31]'
+                : isDark ? 'bg-[#33353a]' : 'bg-[#e0e4dd]'
+            }`}
+            aria-label={t.showWarningsTitle}
+            aria-pressed={showWarnings}
+          >
+            <div
+              className={`w-5 h-5 rounded-full transition-transform ${
+                showWarnings
                   ? isDark ? 'translate-x-5 bg-[#0b3810]' : 'translate-x-5 bg-white'
                   : 'translate-x-0 bg-white'
               }`}
@@ -550,53 +609,58 @@ export function SettingsView({
           </button>
         </div>
 
-        {/* Haptic Toggle */}
-        <div className={`flex items-center justify-between py-1 pt-2 border-t ${
-          isDark ? 'border-white/[0.04]' : 'border-black/[0.06]'
-        }`}>
-          <div className="flex items-center gap-3">
-            <div className={`w-9 h-9 rounded-full flex items-center justify-center ${
-              hapticEnabled
-                ? isDark ? 'bg-[#244927] text-[#a8f09b]' : 'bg-[#e8f5e9] text-[#2e6c31]'
-                : isDark ? 'bg-[#282a2f] text-[#8e918f]' : 'bg-[#e9ece5] text-[#575a56]'
-            }`}>
-              <Vibrate className="w-4 h-4" />
-            </div>
-            <div>
-              <div className="font-semibold text-xs leading-tight">
-                {t.hapticTitle}
-              </div>
-              <p className={`text-[10px] mt-0.5 ${isDark ? 'text-[#8e918f]' : 'text-[#575a56]'}`}>
-                {t.hapticDesc}
-              </p>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => {
-              const next = !hapticEnabled;
-              setAudioPreferences({ hapticEnabled: next });
-              onToggleHaptic();
-              playTapSound();
-            }}
-            className={`w-12 h-7 rounded-full transition-colors relative p-1 ${
-              hapticEnabled
-                ? isDark ? 'bg-[#a8f09b]' : 'bg-[#2e6c31]'
-                : isDark ? 'bg-[#33353a]' : 'bg-[#e0e4dd]'
+        {/* Haptic Toggle (Native Android only; hidden in browser version) */}
+        {showHapticSetting && (
+          <div
+            data-testid="haptic-setting-row"
+            className={`flex items-center justify-between py-1 pt-2 border-t ${
+              isDark ? 'border-white/[0.04]' : 'border-black/[0.06]'
             }`}
-            aria-label={t.hapticTitle}
-            aria-pressed={hapticEnabled}
           >
-            <div
-              className={`w-5 h-5 rounded-full transition-transform ${
+            <div className="flex items-center gap-3">
+              <div className={`w-9 h-9 rounded-full flex items-center justify-center ${
                 hapticEnabled
-                  ? isDark ? 'translate-x-5 bg-[#0b3810]' : 'translate-x-5 bg-white'
-                  : 'translate-x-0 bg-white'
+                  ? isDark ? 'bg-[#244927] text-[#a8f09b]' : 'bg-[#e8f5e9] text-[#2e6c31]'
+                  : isDark ? 'bg-[#282a2f] text-[#8e918f]' : 'bg-[#e9ece5] text-[#575a56]'
+              }`}>
+                <Vibrate className="w-4 h-4" />
+              </div>
+              <div>
+                <div className="font-semibold text-xs leading-tight">
+                  {t.hapticTitle}
+                </div>
+                <p className={`text-[10px] mt-0.5 ${isDark ? 'text-[#8e918f]' : 'text-[#575a56]'}`}>
+                  {t.hapticDesc}
+                </p>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                const next = !hapticEnabled;
+                setAudioPreferences({ hapticEnabled: next });
+                onToggleHaptic();
+                playTapSound();
+              }}
+              className={`w-12 h-7 rounded-full transition-colors relative p-1 ${
+                hapticEnabled
+                  ? isDark ? 'bg-[#a8f09b]' : 'bg-[#2e6c31]'
+                  : isDark ? 'bg-[#33353a]' : 'bg-[#e0e4dd]'
               }`}
-            />
-          </button>
-        </div>
+              aria-label={t.hapticTitle}
+              aria-pressed={hapticEnabled}
+            >
+              <div
+                className={`w-5 h-5 rounded-full transition-transform ${
+                  hapticEnabled
+                    ? isDark ? 'translate-x-5 bg-[#0b3810]' : 'translate-x-5 bg-white'
+                    : 'translate-x-0 bg-white'
+                }`}
+              />
+            </button>
+          </div>
+        )}
       </div>
 
       {/* 4. Data Management: Backup & Restore */}
@@ -749,6 +813,9 @@ export function SettingsView({
         </div>
       )}
 
+      {/* 4.8. Install Web App (PWA) */}
+      <PWAInstallButton lang={lang} theme={theme} variant="card" />
+
       {/* 5. App Info Card */}
       <div className={`rounded-[28px] p-5 shadow-xl transition-colors duration-200 border space-y-3 ${
         isDark ? 'bg-[#1e1f23] border-white/[0.04]' : 'bg-white border-black/[0.06] shadow-sm'
@@ -758,7 +825,7 @@ export function SettingsView({
             <Info className={`w-5 h-5 ${isDark ? 'text-[#a8f09b]' : 'text-[#2e6c31]'}`} />
             <div>
               <div className="text-xs font-bold">
-                Ectode • {t.appVersion} 1.5.1
+                Ectode • {t.appVersion} 1.5.2
               </div>
               <p className={`text-[10px] ${isDark ? 'text-[#8e918f]' : 'text-[#575a56]'}`}>
                 Offline First • Private

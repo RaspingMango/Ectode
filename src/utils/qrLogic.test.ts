@@ -112,8 +112,20 @@ import {
   playScanSuccessSound,
   playTapSound,
   setAudioPreferences,
+  shouldShowHapticSetting,
   triggerHaptic,
 } from './audio';
+import {
+  computeDragScrollStep,
+  computeHorizontalWheelScroll,
+  normalizeWheelDeltaPx,
+} from './horizontalScroll';
+import {
+  detectIosUserAgent,
+  isStandaloneDisplayMode,
+  shouldRegisterServiceWorker,
+  shouldShowPwaInstallControl,
+} from './pwa';
 import {
   buildCodeEditorDraft,
   computeGeneratorDirtyState,
@@ -1469,6 +1481,212 @@ test('hideBarcodeText updates cache key, preserves editor draft, triggers dirty 
 
   for (const lang of ['ru', 'en', 'fr', 'de', 'es', 'pt', 'it', 'zh', 'ko', 'ja'] as const) {
     assert.ok(TRANSLATIONS[lang].hideBarcodeTextLabel.trim().length > 0);
+  }
+});
+
+test('horizontal mouse wheel and drag scroll helpers compute clamped offsets and preserve edges', () => {
+  // Non-overflowing containers do not intercept wheel events
+  assert.deepEqual(
+    computeHorizontalWheelScroll({
+      scrollLeft: 0,
+      scrollWidth: 600,
+      clientWidth: 600,
+      deltaX: 0,
+      deltaY: 120,
+    }),
+    { consume: false, nextScrollLeft: 0 }
+  );
+
+  // Vertical wheel scrolls overflowing horizontal strip right and clamps to maxScroll
+  const stepRight = computeHorizontalWheelScroll({
+    scrollLeft: 0,
+    scrollWidth: 960,
+    clientWidth: 600,
+    deltaX: 0,
+    deltaY: 120,
+  });
+  assert.deepEqual(stepRight, { consume: true, nextScrollLeft: 120 });
+
+  // Line-mode wheel delta (e.g. Firefox deltaMode=1) scales cleanly
+  assert.equal(normalizeWheelDeltaPx(3, 1, 600), 48);
+  const firefoxWheel = computeHorizontalWheelScroll({
+    scrollLeft: 100,
+    scrollWidth: 960,
+    clientWidth: 600,
+    deltaX: 0,
+    deltaY: 3,
+    deltaMode: 1,
+  });
+  assert.deepEqual(firefoxWheel, { consume: true, nextScrollLeft: 148 });
+
+  // Reaching right edge stops consuming outward wheel so outer page isn't trapped
+  assert.deepEqual(
+    computeHorizontalWheelScroll({
+      scrollLeft: 360,
+      scrollWidth: 960,
+      clientWidth: 600,
+      deltaX: 0,
+      deltaY: 100,
+    }),
+    { consume: false, nextScrollLeft: 360 }
+  );
+
+  // Scrolling up from right edge moves strip back left
+  assert.deepEqual(
+    computeHorizontalWheelScroll({
+      scrollLeft: 360,
+      scrollWidth: 960,
+      clientWidth: 600,
+      deltaX: 0,
+      deltaY: -100,
+    }),
+    { consume: true, nextScrollLeft: 260 }
+  );
+
+  // Drag-to-scroll threshold differentiates click vs drag and clamps at 0
+  assert.deepEqual(computeDragScrollStep(40, 200, 197), { moved: false, nextScrollLeft: 43 });
+  assert.deepEqual(computeDragScrollStep(40, 200, 130), { moved: true, nextScrollLeft: 110 });
+  assert.deepEqual(computeDragScrollStep(10, 200, 260), { moved: true, nextScrollLeft: 0 });
+});
+
+test('shouldShowHapticSetting hides haptic control in web browser and shows it on native platform', () => {
+  assert.equal(shouldShowHapticSetting(false), false);
+  assert.equal(shouldShowHapticSetting(true), true);
+});
+
+test('PWA helpers gate service worker registration, standalone/iOS detection, and install UI across all locales', () => {
+  assert.equal(shouldRegisterServiceWorker(false, true), true);
+  assert.equal(shouldRegisterServiceWorker(false, false), false);
+  assert.equal(shouldRegisterServiceWorker(true, true), false);
+
+  assert.equal(detectIosUserAgent('Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X)'), true);
+  assert.equal(detectIosUserAgent('Mozilla/5.0 (Linux; Android 14; Pixel 8)'), false);
+
+  assert.equal(isStandaloneDisplayMode({ matchMediaStandalone: true, navigatorStandalone: false }), true);
+  assert.equal(isStandaloneDisplayMode({ matchMediaStandalone: false, navigatorStandalone: true }), true);
+  assert.equal(isStandaloneDisplayMode({ matchMediaStandalone: false, navigatorStandalone: false }), false);
+
+  // Never show web install UI inside Capacitor native APK or already-installed standalone PWA
+  assert.equal(
+    shouldShowPwaInstallControl({
+      isNativePlatform: true,
+      isInstalled: false,
+      hasDeferredPrompt: true,
+      isIOS: false,
+    }),
+    false
+  );
+  assert.equal(
+    shouldShowPwaInstallControl({
+      isNativePlatform: false,
+      isInstalled: true,
+      hasDeferredPrompt: true,
+      isIOS: true,
+    }),
+    false
+  );
+  // Show when browser offers deferred install prompt or on iOS Safari
+  assert.equal(
+    shouldShowPwaInstallControl({
+      isNativePlatform: false,
+      isInstalled: false,
+      hasDeferredPrompt: true,
+      isIOS: false,
+    }),
+    true
+  );
+  assert.equal(
+    shouldShowPwaInstallControl({
+      isNativePlatform: false,
+      isInstalled: false,
+      hasDeferredPrompt: false,
+      isIOS: true,
+    }),
+    true
+  );
+  assert.equal(
+    shouldShowPwaInstallControl({
+      isNativePlatform: false,
+      isInstalled: false,
+      hasDeferredPrompt: false,
+      isIOS: false,
+    }),
+    false
+  );
+
+  for (const lang of ['ru', 'en', 'fr', 'de', 'es', 'pt', 'it', 'zh', 'ko', 'ja'] as const) {
+    assert.ok(TRANSLATIONS[lang].pwaInstallBtn.trim().length > 0);
+    assert.ok(TRANSLATIONS[lang].pwaOfflineBadge.trim().length > 0);
+    assert.ok(TRANSLATIONS[lang].pwaOfflineReadyToast.trim().length > 0);
+  }
+});
+
+import { shouldShowTurnstileMode } from './brightness';
+
+test('shouldShowTurnstileMode hides turnstile mode in browser builds and enables it in native builds', () => {
+  assert.equal(shouldShowTurnstileMode(false), false);
+  assert.equal(shouldShowTurnstileMode(true), true);
+
+  for (const lang of ['ru', 'en', 'fr', 'de', 'es', 'pt', 'it', 'zh', 'ko', 'ja'] as const) {
+    assert.ok(TRANSLATIONS[lang].moveBtn.trim().length > 0);
+    assert.ok(TRANSLATIONS[lang].deleteBtn.trim().length > 0);
+  }
+});
+
+import {
+  STORAGE_SHOW_WARNINGS_KEY,
+  loadShowWarnings,
+  saveShowWarnings,
+  shouldPromptDeleteWarning,
+  shouldPromptLeaveWarning,
+} from './storage';
+
+test('showWarnings persistence, prompt guards, and translations work across all 10 languages', () => {
+  const store = new Map<string, string>();
+  const mockStorage = {
+    getItem: (key: string) => store.get(key) ?? null,
+    setItem: (key: string, value: string) => {
+      store.set(key, value);
+    },
+  };
+
+  // Defaults to true when unset
+  assert.equal(loadShowWarnings(mockStorage), true);
+
+  // Persists false / true cleanly
+  saveShowWarnings(false, mockStorage);
+  assert.equal(store.get(STORAGE_SHOW_WARNINGS_KEY), 'false');
+  assert.equal(loadShowWarnings(mockStorage), false);
+
+  saveShowWarnings(true, mockStorage);
+  assert.equal(store.get(STORAGE_SHOW_WARNINGS_KEY), 'true');
+  assert.equal(loadShowWarnings(mockStorage), true);
+
+  // Prompt guards respect showWarnings flag
+  assert.equal(shouldPromptDeleteWarning(true), true);
+  assert.equal(shouldPromptDeleteWarning(false), false);
+
+  assert.equal(
+    shouldPromptLeaveWarning({ activeTab: 'generator', isGeneratorDirty: true, showWarnings: true }),
+    true
+  );
+  assert.equal(
+    shouldPromptLeaveWarning({ activeTab: 'generator', isGeneratorDirty: true, showWarnings: false }),
+    false
+  );
+  assert.equal(
+    shouldPromptLeaveWarning({ activeTab: 'generator', isGeneratorDirty: false, showWarnings: true }),
+    false
+  );
+  assert.equal(
+    shouldPromptLeaveWarning({ activeTab: 'gallery', isGeneratorDirty: true, showWarnings: true }),
+    false
+  );
+
+  for (const lang of ['ru', 'en', 'fr', 'de', 'es', 'pt', 'it', 'zh', 'ko', 'ja'] as const) {
+    assert.ok(TRANSLATIONS[lang].showWarningsTitle.trim().length > 0);
+    assert.ok(TRANSLATIONS[lang].showWarningsDesc.trim().length > 0);
+    assert.ok(TRANSLATIONS[lang].dontShowAgainLabel.trim().length > 0);
   }
 });
 

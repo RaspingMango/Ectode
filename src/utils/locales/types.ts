@@ -76,6 +76,8 @@ export interface TranslationSchema {
   hapticDesc: string;
   galleryBadgeTitle: string;
   galleryBadgeDesc: string;
+  showWarningsTitle: string;
+  showWarningsDesc: string;
   downloadFormatLabel: string;
   downloadFormatDesc: string;
   downloadFormatPngDesc: string;
@@ -233,6 +235,7 @@ export interface TranslationSchema {
   scanFirstBtn: string;
   createFirstBtn: string;
   turnstileBtn: string;
+  moveBtn: string;
   moveToFolderTooltip: string;
   moveToTitle: string;
   deleteTooltip: string;
@@ -265,6 +268,7 @@ export interface TranslationSchema {
   unsavedChangesDesc: string;
   unsavedLeaveSaveBtn: string;
   unsavedLeaveDiscardBtn: string;
+  dontShowAgainLabel: string;
   tabEdit: string;
   liveVectorPreview: string;
   pristineVectorQuality: string;
@@ -392,6 +396,16 @@ export interface TranslationSchema {
   feature3Desc: string;
   githubRepoTitle: string;
   aboutUnderstood: string;
+
+  // PWA Install & Offline
+  pwaInstallBtn: string;
+  pwaInstallCardTitle: string;
+  pwaInstallCardDesc: string;
+  pwaIosInstallTitle: string;
+  pwaIosInstallStep1: string;
+  pwaIosInstallStep2: string;
+  pwaOfflineBadge: string;
+  pwaOfflineReadyToast: string;
 
   // Default Folder Translations
   folderTickets: string;

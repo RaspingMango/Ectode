@@ -1,3 +1,5 @@
+import { Capacitor } from '@capacitor/core';
+
 // Synthesized audio feedback for native mobile feel without external mp3 dependencies
 let audioCtx: AudioContext | null = null;
 let soundFeedbackEnabled = true;
@@ -116,6 +118,14 @@ export function playTapSound() {
   }
 
   triggerHaptic(12);
+}
+
+export function shouldShowHapticSetting(isNativePlatform: boolean): boolean {
+  return Boolean(isNativePlatform);
+}
+
+export function isHapticSupportedPlatform(): boolean {
+  return shouldShowHapticSetting(Capacitor.isNativePlatform());
 }
 
 /**

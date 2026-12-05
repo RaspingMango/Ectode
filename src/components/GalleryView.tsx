@@ -26,17 +26,22 @@ import {
 import { generateQrDataUrl } from '../utils/qrRenderer';
 import { getQrStyleCacheKey } from '../utils/qrStyle';
 import { playTapSound, triggerHaptic } from '../utils/audio';
+import { isTurnstileSupportedPlatform } from '../utils/brightness';
+import { shouldPromptDeleteWarning } from '../utils/storage';
 import { Language, TRANSLATIONS, getIntlLocale, getLocalizedFolderName } from '../utils/i18n';
 import { ThemeMode } from '../utils/theme';
 import { getFolderIcon } from './FolderSelect';
 import { SortSelect } from './SortSelect';
 import { ManageFoldersModal } from './ManageFoldersModal';
+import { useMouseHorizontalScroll } from '../hooks/useMouseHorizontalScroll';
 
 interface GalleryViewProps {
   items: StoredQrItem[];
   folders: Folder[];
   lang?: Language;
   theme?: ThemeMode;
+  showWarnings?: boolean;
+  onDisableWarnings?: () => void;
   onSelectItem: (item: StoredQrItem) => void;
   onOpenTurnstile: (item: StoredQrItem) => void;
   onToggleFavorite: (id: string) => void;
@@ -57,6 +62,8 @@ export function GalleryView({
   folders,
   lang = 'ru',
   theme = 'dark',
+  showWarnings = true,
+  onDisableWarnings,
   onSelectItem,
   onOpenTurnstile,
   onToggleFavorite,
@@ -73,14 +80,17 @@ export function GalleryView({
 }: GalleryViewProps) {
   const isDark = theme === 'dark';
   const t = TRANSLATIONS[lang];
+  const showTurnstileMode = isTurnstileSupportedPlatform();
   const [selectedFolderId, setSelectedFolderId] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [sortBy, setSortBy] = useState<'newest' | 'oldest' | 'alphabetical' | 'favoritesFirst'>('newest');
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
   const [movingItemId, setMovingItemId] = useState<string | null>(null);
   const [itemToDelete, setItemToDelete] = useState<StoredQrItem | null>(null);
+  const [dontShowDeleteWarningAgain, setDontShowDeleteWarningAgain] = useState(false);
   const [manageFoldersOpen, setManageFoldersOpen] = useState(false);
   const [importError, setImportError] = useState<string | null>(null);
+  const folderStripScroll = useMouseHorizontalScroll<HTMLDivElement>();
 
   // If currently selected folder was deleted, reset filter to 'all'
   useEffect(() => {
@@ -199,8 +209,8 @@ export function GalleryView({
           theme={theme}
         />
 
-        {/* View mode toggle */}
-        <div className="flex bg-[#1e1f23] rounded-full p-1 border border-white/[0.06]">
+        {/* View mode toggle (hidden on narrow single-column mobile screens) */}
+        <div className="hidden sm:flex bg-[#1e1f23] rounded-full p-1 border border-white/[0.06]">
           <button
             onClick={() => setViewMode('grid')}
             className={`p-1.5 rounded-full transition-colors ${
@@ -229,8 +239,10 @@ export function GalleryView({
       {/* Material You 3 Filter Chips (Horizontal Scroll) + Pinned Folder Management Control */}
       <div className="flex items-center gap-2">
         <div
+          ref={folderStripScroll.containerRef}
           data-testid="folder-chips-scroll"
-          className="flex-1 min-w-0 flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none"
+          {...folderStripScroll.scrollHandlers}
+          className={`flex-1 min-w-0 flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none ${folderStripScroll.dragClassName}`}
         >
           {/* 'All' chip */}
           <button
@@ -514,41 +526,62 @@ export function GalleryView({
                 </div>
 
                 {/* Quick Action Footer */}
-                <div className="flex items-center justify-between pt-3 mt-3 border-t border-white/[0.04]">
-                  <button
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      playTapSound();
-                      onOpenTurnstile(item);
-                    }}
-                    className={`py-1.5 px-3.5 rounded-full text-xs font-semibold flex items-center gap-1.5 transition-colors active:scale-95 shadow-sm ${
-                      isDark
-                        ? 'bg-[#244927] hover:bg-[#2f5c33] text-[#c4fbb8]'
-                        : 'bg-[#e8f5e9] hover:bg-[#d7eed9] text-[#1b5e20]'
-                    }`}
-                    title={t.turnstileBtn}
-                  >
-                    <Maximize2 className={`w-3.5 h-3.5 ${isDark ? 'text-[#a8f09b]' : 'text-[#2e6c31]'}`} />
-                    <span>{t.turnstileBtn}</span>
-                  </button>
+                <div
+                  className={`flex items-center ${
+                    showTurnstileMode ? 'justify-between' : 'justify-end md:justify-between'
+                  } pt-3 mt-3 border-t border-white/[0.04]`}
+                >
+                  {showTurnstileMode && (
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        playTapSound();
+                        onOpenTurnstile(item);
+                      }}
+                      className={`py-1.5 px-3.5 rounded-full text-xs font-semibold flex items-center gap-1.5 transition-colors active:scale-95 shadow-sm ${
+                        isDark
+                          ? 'bg-[#244927] hover:bg-[#2f5c33] text-[#c4fbb8]'
+                          : 'bg-[#e8f5e9] hover:bg-[#d7eed9] text-[#1b5e20]'
+                      }`}
+                      title={t.turnstileBtn}
+                    >
+                      <Maximize2 className={`w-3.5 h-3.5 ${isDark ? 'text-[#a8f09b]' : 'text-[#2e6c31]'}`} />
+                      <span>{t.turnstileBtn}</span>
+                    </button>
+                  )}
 
-                  <div className="flex items-center gap-1">
+                  <div
+                    className={`flex items-center ${
+                      showTurnstileMode ? 'gap-1' : 'gap-1.5 md:w-full md:justify-between md:gap-2'
+                    }`}
+                  >
                     <div className="relative">
                       <button
+                        type="button"
                         onClick={(e) => {
                           e.stopPropagation();
                           playTapSound();
                           setMovingItemId(movingItemId === item.id ? null : item.id);
                         }}
-                        className="w-8 h-8 rounded-full bg-[#282a2f] hover:bg-[#33353a] text-[#c4c7c5] hover:text-[#e3e2e6] flex items-center justify-center transition-colors"
+                        className={`rounded-full bg-[#282a2f] hover:bg-[#33353a] text-[#c4c7c5] hover:text-[#e3e2e6] flex items-center justify-center transition-colors ${
+                          showTurnstileMode
+                            ? 'w-8 h-8'
+                            : 'w-8 h-8 md:w-auto md:px-3 md:gap-1.5 text-xs font-semibold'
+                        }`}
                         title={t.moveToFolderTooltip}
+                        aria-label={t.moveToFolderTooltip}
                       >
-                        <FolderInput className="w-4 h-4" />
+                        <FolderInput className={showTurnstileMode ? 'w-4 h-4' : 'w-4 h-4 md:w-3.5 md:h-3.5 shrink-0'} />
+                        {!showTurnstileMode && (
+                          <span className="hidden md:inline whitespace-nowrap">{t.moveBtn}</span>
+                        )}
                       </button>
 
                       {movingItemId === item.id && (
                         <div
-                          className="absolute right-0 bottom-full mb-1 z-30 w-48 bg-[#282a2f] border border-white/[0.08] rounded-2xl shadow-2xl p-2 space-y-1 animate-in fade-in"
+                          className={`absolute bottom-full mb-1 z-30 w-48 bg-[#282a2f] border border-white/[0.08] rounded-2xl shadow-2xl p-2 space-y-1 animate-in fade-in ${
+                            showTurnstileMode ? 'right-0' : 'right-0 md:left-0 md:right-auto'
+                          }`}
                           onClick={(e) => e.stopPropagation()}
                         >
                           <div className="text-[10px] uppercase font-bold text-[#8e918f] px-2 py-1">
@@ -562,12 +595,14 @@ export function GalleryView({
                                 onMoveItem(item.id, f.id);
                                 setMovingItemId(null);
                               }}
-                              className={`w-full text-left px-2.5 py-1.5 rounded-xl text-xs flex items-center gap-2 hover:bg-[#33353a] transition-colors ${
+                              className={`w-full text-left px-2.5 py-1.5 rounded-xl text-xs flex items-center gap-2 transition-colors ${
                                 item.folderId === f.id
                                   ? isDark
-                                    ? 'text-[#a8f09b] font-bold bg-[#394738]/50'
-                                    : 'text-[#1b5e20] font-bold bg-[#e8f5e9]'
-                                  : 'text-[#e3e2e6]'
+                                    ? 'text-[#a8f09b] font-bold bg-[#394738]/60 hover:bg-[#394738]/80'
+                                    : 'text-[#1b5e20] font-bold bg-[#e8f5e9] hover:bg-[#d7eed9]'
+                                  : isDark
+                                    ? 'text-[#e3e2e6] hover:bg-[#33353a]'
+                                    : 'text-[#191c19] hover:bg-[#dfe5dc]'
                               }`}
                             >
                               <span className="shrink-0" style={{ color: f.color }}>
@@ -586,9 +621,18 @@ export function GalleryView({
                         e.stopPropagation();
                         playTapSound();
                         setMovingItemId(null);
+                        if (!shouldPromptDeleteWarning(showWarnings)) {
+                          onDeleteItem(item.id);
+                          return;
+                        }
+                        setDontShowDeleteWarningAgain(false);
                         setItemToDelete(item);
                       }}
-                      className={`w-8 h-8 rounded-full flex items-center justify-center transition-colors ${
+                      className={`rounded-full flex items-center justify-center transition-colors ${
+                        showTurnstileMode
+                          ? 'w-8 h-8'
+                          : 'w-8 h-8 md:w-auto md:px-3 md:gap-1.5 text-xs font-semibold'
+                      } ${
                         isDark
                           ? 'bg-[#282a2f] hover:bg-[#93000a] text-[#c4c7c5] hover:text-[#ffdad6]'
                           : 'bg-[#eef1ec] hover:bg-[#fde8e8] text-[#404943] hover:text-[#b3261e]'
@@ -596,7 +640,10 @@ export function GalleryView({
                       title={t.deleteTooltip}
                       aria-label={`${t.deleteTooltip}: ${item.title}`}
                     >
-                      <Trash2 className="w-4 h-4" />
+                      <Trash2 className={showTurnstileMode ? 'w-4 h-4' : 'w-4 h-4 md:w-3.5 md:h-3.5 shrink-0'} />
+                      {!showTurnstileMode && (
+                        <span className="hidden md:inline whitespace-nowrap">{t.deleteBtn}</span>
+                      )}
                     </button>
                   </div>
                 </div>
@@ -686,11 +733,29 @@ export function GalleryView({
               </div>
             </div>
 
+            <label
+              className={`flex items-center gap-2.5 cursor-pointer select-none pt-1 text-xs font-medium ${
+                isDark ? 'text-[#c4c7c5]' : 'text-[#404943]'
+              }`}
+            >
+              <input
+                type="checkbox"
+                data-testid="delete-dont-show-again"
+                checked={dontShowDeleteWarningAgain}
+                onChange={(e) => setDontShowDeleteWarningAgain(e.target.checked)}
+                className={`w-4 h-4 rounded cursor-pointer shrink-0 ${
+                  isDark ? 'accent-[#a8f09b]' : 'accent-[#2e6c31]'
+                }`}
+              />
+              <span>{t.dontShowAgainLabel}</span>
+            </label>
+
             <div className="flex items-center justify-end gap-2 pt-2">
               <button
                 type="button"
                 onClick={() => {
                   playTapSound();
+                  setDontShowDeleteWarningAgain(false);
                   setItemToDelete(null);
                 }}
                 className={`px-4 py-2.5 rounded-full text-xs font-semibold transition-colors ${
@@ -703,7 +768,11 @@ export function GalleryView({
                 type="button"
                 onClick={() => {
                   playTapSound();
+                  if (dontShowDeleteWarningAgain) {
+                    onDisableWarnings?.();
+                  }
                   onDeleteItem(itemToDelete.id);
+                  setDontShowDeleteWarningAgain(false);
                   setItemToDelete(null);
                 }}
                 className={`px-5 py-2.5 rounded-full hover:brightness-110 active:scale-95 text-xs font-bold transition-all shadow-sm ${

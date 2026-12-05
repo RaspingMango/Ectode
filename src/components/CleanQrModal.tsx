@@ -41,6 +41,7 @@ import {
 import { generateQrDataUrl, downloadQr, copyQrToClipboard, QrRenderOptions } from '../utils/qrRenderer';
 import { TurnstileModal } from './TurnstileModal';
 import { playTapSound, triggerHaptic } from '../utils/audio';
+import { isTurnstileSupportedPlatform } from '../utils/brightness';
 import { shareCodeContent } from '../utils/share';
 import {
   Language,
@@ -116,6 +117,7 @@ export function CleanQrModal({
   const [parsed, setParsed] = useState<ParsedQrData>(() => parseQrContent(rawContent || '', safeFormat));
   const [dataUrl, setDataUrl] = useState<string>('');
   const [showTurnstile, setShowTurnstile] = useState(false);
+  const showTurnstileMode = isTurnstileSupportedPlatform();
 
   const itemStyle = existingItem?.style;
   const fgColor = itemStyle?.fgColor || '#000000';
@@ -805,26 +807,30 @@ export function CleanQrModal({
                 isDark ? 'bg-[#1a1b1f] border-white/[0.04]' : 'bg-[#f7f9f5] border-black/[0.06]'
               }`}
             >
-              <button
-                type="button"
-                onClick={() => {
-                  playTapSound();
-                  setShowTurnstile(true);
-                }}
-                className={`absolute top-3.5 right-3.5 px-3 py-1.5 rounded-full text-xs font-semibold flex items-center gap-1.5 transition-colors shadow-sm active:scale-95 ${
-                  isDark
-                    ? 'bg-[#244927] hover:bg-[#2f5c33] text-[#c4fbb8]'
-                    : 'bg-[#e8f5e9] hover:bg-[#d7eed9] text-[#1b5e20]'
-                }`}
-                title={t.fullScreenTurnstile}
-              >
-                <Maximize2 className={`w-3.5 h-3.5 ${isDark ? 'text-[#a8f09b]' : 'text-[#2e6c31]'}`} />
-                <span>{t.fullScreenTurnstile}</span>
-              </button>
+              {showTurnstileMode && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    playTapSound();
+                    setShowTurnstile(true);
+                  }}
+                  className={`absolute top-3.5 right-3.5 px-3 py-1.5 rounded-full text-xs font-semibold flex items-center gap-1.5 transition-colors shadow-sm active:scale-95 ${
+                    isDark
+                      ? 'bg-[#244927] hover:bg-[#2f5c33] text-[#c4fbb8]'
+                      : 'bg-[#e8f5e9] hover:bg-[#d7eed9] text-[#1b5e20]'
+                  }`}
+                  title={t.fullScreenTurnstile}
+                >
+                  <Maximize2 className={`w-3.5 h-3.5 ${isDark ? 'text-[#a8f09b]' : 'text-[#2e6c31]'}`} />
+                  <span>{t.fullScreenTurnstile}</span>
+                </button>
+              )}
 
               <div
                 className={`rounded-3xl transition-all shadow-xl my-2 border border-black/10 flex items-center justify-center ${
-                  isBarcode ? 'w-full max-w-[320px] px-4 py-5 mt-8' : 'p-4 mt-7 sm:mt-5'
+                  isBarcode
+                    ? `w-full max-w-[320px] px-4 py-5 ${showTurnstileMode ? 'mt-8' : ''}`
+                    : `p-4 ${showTurnstileMode ? 'mt-7 sm:mt-5' : ''}`
                 } ${transparentBg ? 'bg-checkerboard' : ''}`}
                 style={transparentBg ? undefined : { backgroundColor: bgColor }}
               >
@@ -1097,15 +1103,17 @@ export function CleanQrModal({
         </div>
       </div>
 
-      <TurnstileModal
-        isOpen={showTurnstile}
-        onClose={() => setShowTurnstile(false)}
-        title={title || parsed.displayTitle}
-        rawContent={rawContent}
-        codeFormat={safeFormat}
-        folderName={currentFolderName}
-        lang={lang}
-      />
+      {showTurnstileMode && (
+        <TurnstileModal
+          isOpen={showTurnstile}
+          onClose={() => setShowTurnstile(false)}
+          title={title || parsed.displayTitle}
+          rawContent={rawContent}
+          codeFormat={safeFormat}
+          folderName={currentFolderName}
+          lang={lang}
+        />
+      )}
     </>
   );
 }
