@@ -71,9 +71,11 @@ import {
   consumePendingScreenDetection,
   isNativeScreenCapturePlatform,
   mapNativeCodeFormat,
+  mapNativeErrorCorrectionLevel,
   shouldAcceptDetectedCode,
   type ScreenCaptureDetection,
 } from './utils/screenCapture';
+import { normalizeOptionalQrEcc, type QrErrorCorrectionLevel } from './utils/qrStyle';
 import { shouldSuspendCamera } from './utils/nativeCamera';
 import { isNativeLinkPlatform, openExternalUrl } from './utils/nativeLinks';
 import { isTurnstileSupportedPlatform } from './utils/brightness';
@@ -107,6 +109,7 @@ export default function App() {
   const [cleanModalOpen, setCleanModalOpen] = useState(false);
   const [scannedRawContent, setScannedRawContent] = useState<string>('');
   const [scannedFormat, setScannedFormat] = useState<CodeFormat>('QR_CODE');
+  const [scannedEcc, setScannedEcc] = useState<QrErrorCorrectionLevel | undefined>(undefined);
   const [scannedSource, setScannedSource] = useState<'camera' | 'screen' | 'file' | 'generated'>('camera');
   const [selectedItemForModal, setSelectedItemForModal] = useState<StoredQrItem | null>(null);
 
@@ -284,8 +287,10 @@ export default function App() {
       setTurnstileModalOpen(false);
       setFolderModalOpen(false);
       setAboutOpen(false);
+      const nextFormat = mapNativeCodeFormat(detection.format);
       setScannedRawContent(detection.data);
-      setScannedFormat(mapNativeCodeFormat(detection.format));
+      setScannedFormat(nextFormat);
+      setScannedEcc(nextFormat === 'QR_CODE' ? mapNativeErrorCorrectionLevel(detection.errorCorrectionLevel) : undefined);
       setScannedSource('screen');
       setSelectedItemForModal(null);
       setCleanModalOpen(true);
@@ -368,10 +373,12 @@ export default function App() {
   const handleQrDetected = (
     rawText: string,
     source: 'camera' | 'screen' | 'file',
-    codeFormat: CodeFormat = 'QR_CODE'
+    codeFormat: CodeFormat = 'QR_CODE',
+    ecc?: QrErrorCorrectionLevel
   ) => {
     setScannedRawContent(rawText);
     setScannedFormat(codeFormat);
+    setScannedEcc(codeFormat === 'QR_CODE' ? normalizeOptionalQrEcc(ecc) : undefined);
     setScannedSource(source);
     setSelectedItemForModal(null);
     setCleanModalOpen(true);
@@ -381,6 +388,7 @@ export default function App() {
   const handleSelectItemFromGallery = (item: StoredQrItem) => {
     setScannedRawContent(item.rawContent);
     setScannedFormat(item.codeFormat || 'QR_CODE');
+    setScannedEcc(normalizeOptionalQrEcc(item.style?.ecc));
     setScannedSource(item.source);
     setSelectedItemForModal(item);
     setCleanModalOpen(true);
@@ -494,6 +502,7 @@ export default function App() {
         setSelectedItemForModal((prev) => (prev ? { ...prev, ...itemData } : prev));
         setScannedRawContent(itemData.rawContent);
         setScannedFormat(itemData.codeFormat || 'QR_CODE');
+        setScannedEcc(normalizeOptionalQrEcc(itemData.style?.ecc));
       }
     } else {
       const newItem: StoredQrItem = {
@@ -976,11 +985,12 @@ export default function App() {
       {/* Pristine Clean Reconstruction Modal */}
       {cleanModalOpen && scannedRawContent && (
         <CleanQrModal
-          key={`${selectedItemForModal?.id ?? 'scan'}::${scannedFormat}::${scannedRawContent}`}
+          key={`${selectedItemForModal?.id ?? 'scan'}::${scannedFormat}::${scannedEcc ?? 'M'}::${scannedRawContent}`}
           isOpen={cleanModalOpen}
           onClose={() => setCleanModalOpen(false)}
           rawContent={scannedRawContent}
           codeFormat={scannedFormat}
+          detectedEcc={scannedEcc}
           existingItem={selectedItemForModal}
           source={scannedSource}
           folders={folders}
@@ -1004,6 +1014,7 @@ export default function App() {
           title={turnstileTarget.title}
           rawContent={turnstileTarget.rawContent}
           codeFormat={turnstileTarget.codeFormat}
+          ecc={turnstileTarget.style?.ecc}
           folderName={folders.find((f) => f.id === turnstileTarget.folderId)?.name}
           lang={lang}
         />
@@ -1042,7 +1053,7 @@ export default function App() {
                   <span className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${
                     theme === 'dark' ? 'bg-[#244927] text-[#a8f09b]' : 'bg-[#e8f5e9] text-[#2e6c31]'
                   }`}>
-                    v1.5.2
+                    v1.6.0
                   </span>
                 </div>
               </div>

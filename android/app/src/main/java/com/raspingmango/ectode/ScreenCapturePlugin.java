@@ -108,6 +108,9 @@ public class ScreenCapturePlugin extends Plugin {
             result.put("hasResult", true);
             result.put("data", pending.data);
             result.put("format", pending.format);
+            if (pending.errorCorrectionLevel != null) {
+                result.put("errorCorrectionLevel", pending.errorCorrectionLevel);
+            }
             result.put("timestamp", pending.timestamp);
         } else {
             result.put("hasResult", false);
@@ -238,6 +241,9 @@ public class ScreenCapturePlugin extends Plugin {
         JSObject payload = new JSObject();
         payload.put("data", pending.data);
         payload.put("format", pending.format);
+        if (pending.errorCorrectionLevel != null) {
+            payload.put("errorCorrectionLevel", pending.errorCorrectionLevel);
+        }
         payload.put("timestamp", pending.timestamp);
         notifyListeners("codeDetected", payload, true);
     }

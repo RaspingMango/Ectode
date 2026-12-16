@@ -14,6 +14,7 @@ import {
   getJsBarcodeFormat,
   getSampleBarcodeValue,
   resolveSafeCodeFormat,
+  supportsBarcodeValueText,
   mergeDemoItems,
   stripDemoItems,
   reorderFolders,
@@ -24,19 +25,35 @@ import {
   Folder,
   StoredQrItem,
 } from './qrLogic';
-import { scanBarcodeWithZxing, mapZxingFormatToCodeFormat, ZXing } from './qrScanner';
+import QRCode from 'qrcode';
+import {
+  decodePdf417Text,
+  scanBarcodeWithZxing,
+  scanImageData,
+  mapZxingFormatToCodeFormat,
+  ZXing,
+} from './qrScanner';
+import {
+  buildPdf417Matrix,
+  buildPdf417SvgString,
+  renderPdf417MatrixToLuminance,
+} from './pdf417Renderer';
 import {
   DEFAULT_GRADIENT_COLOR,
   QR_BORDER_STYLES,
   QR_CENTER_STYLES,
   QR_SHAPE_STYLES,
+  QrErrorCorrectionLevel,
   applyGradientToBarcodeSvg,
   buildStyledQrGeometry,
   buildStyledQrSvgString,
   getQrStyleCacheKey,
   hasAdvancedQrCustomization,
+  normalizeOptionalQrEcc,
   normalizeQrCustomStyle,
+  normalizeQrEcc,
 } from './qrStyle';
+import { mapNativeErrorCorrectionLevel } from './screenCapture';
 import { clampByte, hexToRgb, rgbToHex, normalizeHexColor, getColorContrastRatio } from './color';
 import {
   getIntlLocale,
@@ -99,12 +116,20 @@ import {
   shouldUseNativeLinks,
 } from './nativeLinks';
 import {
+  PREVIEW_PANEL_MAX_HEIGHT,
+  PREVIEW_PANEL_MIN_HEIGHT,
   STORAGE_HAPTIC_ENABLED_KEY,
+  STORAGE_PREVIEW_PANEL_HEIGHT_KEY,
   STORAGE_SOUND_ENABLED_KEY,
+  clampPreviewPanelHeight,
+  computeResizedPreviewHeight,
   loadHapticEnabled,
+  loadPreviewPanelHeight,
   loadSoundEnabled,
   parseBooleanSetting,
+  parsePreviewPanelHeight,
   saveHapticEnabled,
+  savePreviewPanelHeight,
   saveSoundEnabled,
 } from './storage';
 import {
@@ -127,8 +152,10 @@ import {
   shouldShowPwaInstallControl,
 } from './pwa';
 import {
+  QR_FORMAT_TEMPLATES,
   buildCodeEditorDraft,
   computeGeneratorDirtyState,
+  getOrderedCodeStandards,
   parseContactPayload,
   parseWifiPayload,
   unescapeWifiField,
@@ -235,16 +262,27 @@ test('GS1 check digit calculation and EAN/UPC validation', () => {
   assert.equal(validateBarcodePayload('A40156B', 'CODABAR').valid, true);
 });
 
-test('barcode format helpers and all sample values validate & encode with JsBarcode cleanly', () => {
+test('barcode format helpers and all sample values validate & encode cleanly', () => {
   assert.equal(is1DBarcodeFormat('QR_CODE'), false);
   assert.equal(is1DBarcodeFormat('EAN_13'), true);
+  assert.equal(is1DBarcodeFormat('PDF_417'), true);
+  assert.equal(supportsBarcodeValueText('CODE_128'), true);
+  assert.equal(supportsBarcodeValueText('PDF_417'), false);
   assert.equal(getBarcodeFormatLabel('EAN_13'), 'EAN-13');
+  assert.equal(getBarcodeFormatLabel('PDF_417'), 'PDF417');
   assert.equal(getJsBarcodeFormat('UPC_A'), 'UPC');
   assert.equal(mapZxingFormatToCodeFormat(ZXing.BarcodeFormat.EAN_13), 'EAN_13');
+  assert.equal(mapZxingFormatToCodeFormat(ZXing.BarcodeFormat.PDF_417), 'PDF_417');
 
   for (const fmt of BARCODE_FORMATS) {
     const sample = getSampleBarcodeValue(fmt);
     assert.equal(validateBarcodePayload(sample, fmt).valid, true, `Sample for ${fmt} should be valid`);
+    if (fmt === 'PDF_417') {
+      const svg = buildPdf417SvgString(sample);
+      assert.match(svg, /<svg\b/i);
+      assert.match(svg, /<path\b/i);
+      continue;
+    }
     const out: { encodings?: Array<{ data: string }> } = {};
     JsBarcode(out as any, sample, { format: getJsBarcodeFormat(fmt) });
     assert.ok(out.encodings && out.encodings.length > 0 && out.encodings[0].data.length > 0, `JsBarcode should encode ${fmt}`);
@@ -1689,6 +1727,266 @@ test('showWarnings persistence, prompt guards, and translations work across all 
     assert.ok(TRANSLATIONS[lang].dontShowAgainLabel.trim().length > 0);
   }
 });
+
+function buildQrRgbaImageData(
+  text: string,
+  ecc: QrErrorCorrectionLevel,
+  options: { invert?: boolean; scale?: number; margin?: number; canvasW?: number; canvasH?: number; offsetX?: number; offsetY?: number } = {}
+): ImageData {
+  const qr = QRCode.create(text, { errorCorrectionLevel: ecc });
+  const size = qr.modules.size;
+  const margin = options.margin ?? 4;
+  const scale = options.scale ?? 5;
+  const qrDim = (size + margin * 2) * scale;
+  const width = options.canvasW ?? qrDim;
+  const height = options.canvasH ?? qrDim;
+  const offsetX = options.offsetX ?? 0;
+  const offsetY = options.offsetY ?? 0;
+
+  const data = new Uint8ClampedArray(width * height * 4);
+  const invert = Boolean(options.invert);
+  // Fill background with light gray/white (or dark if inverted)
+  for (let i = 0; i < width * height; i++) {
+    const bg = invert ? 24 : 245;
+    data[i * 4] = bg;
+    data[i * 4 + 1] = bg;
+    data[i * 4 + 2] = bg;
+    data[i * 4 + 3] = 255;
+  }
+
+  for (let r = 0; r < size; r++) {
+    for (let c = 0; c < size; c++) {
+      const isDark = Boolean(qr.modules.get(r, c));
+      const pxVal = invert ? (isDark ? 255 : 0) : (isDark ? 0 : 255);
+      const baseX = offsetX + (c + margin) * scale;
+      const baseY = offsetY + (r + margin) * scale;
+      for (let dy = 0; dy < scale; dy++) {
+        for (let dx = 0; dx < scale; dx++) {
+          const x = baseX + dx;
+          const y = baseY + dy;
+          if (x < 0 || y < 0 || x >= width || y >= height) continue;
+          const idx = (y * width + x) * 4;
+          data[idx] = pxVal;
+          data[idx + 1] = pxVal;
+          data[idx + 2] = pxVal;
+          data[idx + 3] = 255;
+        }
+      }
+    }
+  }
+
+  return { data, width, height, colorSpace: 'srgb' } as unknown as ImageData;
+}
+
+test('QR error correction level normalization and native mapping handle valid and invalid inputs', () => {
+  assert.equal(normalizeOptionalQrEcc('L'), 'L');
+  assert.equal(normalizeOptionalQrEcc(' m '), 'M');
+  assert.equal(normalizeOptionalQrEcc('q'), 'Q');
+  assert.equal(normalizeOptionalQrEcc('H'), 'H');
+  assert.equal(normalizeOptionalQrEcc('X'), undefined);
+  assert.equal(normalizeOptionalQrEcc(null), undefined);
+  assert.equal(normalizeOptionalQrEcc(undefined), undefined);
+
+  assert.equal(normalizeQrEcc('h', 'M'), 'H');
+  assert.equal(normalizeQrEcc(undefined, 'M'), 'M');
+  assert.equal(normalizeQrEcc(undefined, 'H'), 'H');
+
+  assert.equal(mapNativeErrorCorrectionLevel('Q'), 'Q');
+  assert.equal(mapNativeErrorCorrectionLevel('invalid'), undefined);
+});
+
+test('scanImageData extracts exact original QR ECC (L, M, Q, H) across normal, inverted, and embedded images', () => {
+  const levels: QrErrorCorrectionLevel[] = ['L', 'M', 'Q', 'H'];
+
+  for (const ecc of levels) {
+    const payload = `https://ectode.app/qr?level=${ecc}`;
+
+    // 1. Standard QR image
+    const normalImg = buildQrRgbaImageData(payload, ecc);
+    const normalRes = scanImageData(normalImg);
+    assert.ok(normalRes, `Expected scan result for ECC ${ecc}`);
+    assert.equal(normalRes.data, payload);
+    assert.equal(normalRes.format, 'QR_CODE');
+    assert.equal(normalRes.ecc, ecc);
+
+    // 2. Inverted contrast QR image (white modules on dark background)
+    const invertedImg = buildQrRgbaImageData(payload, ecc, { invert: true });
+    const invertedRes = scanImageData(invertedImg);
+    assert.ok(invertedRes, `Expected inverted scan result for ECC ${ecc}`);
+    assert.equal(invertedRes.data, payload);
+    assert.equal(invertedRes.format, 'QR_CODE');
+    assert.equal(invertedRes.ecc, ecc);
+  }
+
+  // 3. Embedded off-center QR inside a larger screenshot frame (exercises ROI crop path)
+  const embeddedPayload = 'WIFI:S:EctodeHighEcc;T:WPA;P:Secret2026;;';
+  const embeddedImg = buildQrRgbaImageData(embeddedPayload, 'H', {
+    scale: 4,
+    margin: 4,
+    canvasW: 800,
+    canvasH: 600,
+    offsetX: 460,
+    offsetY: 310,
+  });
+  const embeddedRes = scanImageData(embeddedImg);
+  assert.ok(embeddedRes);
+  assert.equal(embeddedRes.data, embeddedPayload);
+  assert.equal(embeddedRes.format, 'QR_CODE');
+  assert.equal(embeddedRes.ecc, 'H');
+});
+
+test('buildCodeEditorDraft preserves scanned QR ECC levels L, Q, H', () => {
+  for (const ecc of ['L', 'M', 'Q', 'H'] as const) {
+    const draft = buildCodeEditorDraft({
+      rawContent: 'https://example.com/ectode',
+      codeFormat: 'QR_CODE',
+      source: 'file',
+      ecc,
+    });
+    assert.equal(draft.ecc, ecc);
+  }
+});
+
+test('getOrderedCodeStandards places QR_CODE first and separates QR formats across all 10 languages', () => {
+  const standards = getOrderedCodeStandards();
+  assert.equal(standards[0], 'QR_CODE');
+  assert.deepEqual(standards.slice(1), BARCODE_FORMATS);
+
+  assert.deepEqual(QR_FORMAT_TEMPLATES, [
+    'text',
+    'url',
+    'wifi',
+    'ticket',
+    'loyalty',
+    'vcard',
+    'phone',
+    'email',
+  ]);
+  assert.equal((QR_FORMAT_TEMPLATES as readonly string[]).includes('barcode'), false);
+
+  for (const lang of ['ru', 'en', 'fr', 'de', 'es', 'pt', 'it', 'zh', 'ko', 'ja'] as const) {
+    assert.ok(TRANSLATIONS[lang].codeKindQr.trim().length > 0);
+    assert.ok(TRANSLATIONS[lang].qrFormatSelectLabel.trim().length > 0);
+    assert.ok(TRANSLATIONS[lang].modeScreenshot.trim().length > 0);
+  }
+  assert.equal(TRANSLATIONS.ru.modeScreenshot, 'Изображение');
+  assert.equal(TRANSLATIONS.en.modeScreenshot, 'Image');
+});
+
+test('preview panel height helpers clamp drag deltas, persist custom heights, and localize resize hints', () => {
+  assert.equal(clampPreviewPanelHeight(200), PREVIEW_PANEL_MIN_HEIGHT);
+  assert.equal(clampPreviewPanelHeight(2000), PREVIEW_PANEL_MAX_HEIGHT);
+  assert.equal(clampPreviewPanelHeight(642.4), 642);
+  assert.equal(clampPreviewPanelHeight(Number.NaN), PREVIEW_PANEL_MIN_HEIGHT);
+
+  assert.equal(
+    computeResizedPreviewHeight({ startHeight: 620, deltaY: 160 }),
+    780
+  );
+  assert.equal(
+    computeResizedPreviewHeight({ startHeight: 440, deltaY: -200 }),
+    PREVIEW_PANEL_MIN_HEIGHT
+  );
+  assert.equal(
+    computeResizedPreviewHeight({ startHeight: 1100, deltaY: 400 }),
+    PREVIEW_PANEL_MAX_HEIGHT
+  );
+
+  assert.equal(parsePreviewPanelHeight(null), null);
+  assert.equal(parsePreviewPanelHeight(''), null);
+  assert.equal(parsePreviewPanelHeight('0'), null);
+  assert.equal(parsePreviewPanelHeight('abc'), null);
+  assert.equal(parsePreviewPanelHeight('750'), 750);
+
+  const mem = new Map<string, string>();
+  const mockStorage = {
+    getItem: (key: string) => mem.get(key) ?? null,
+    setItem: (key: string, val: string) => {
+      mem.set(key, val);
+    },
+    removeItem: (key: string) => {
+      mem.delete(key);
+    },
+  };
+
+  assert.equal(loadPreviewPanelHeight(mockStorage), null);
+  savePreviewPanelHeight(812.6, mockStorage);
+  assert.equal(mem.get(STORAGE_PREVIEW_PANEL_HEIGHT_KEY), '813');
+  assert.equal(loadPreviewPanelHeight(mockStorage), 813);
+
+  savePreviewPanelHeight(null, mockStorage);
+  assert.equal(mem.has(STORAGE_PREVIEW_PANEL_HEIGHT_KEY), false);
+  assert.equal(loadPreviewPanelHeight(mockStorage), null);
+
+  for (const lang of ['ru', 'en', 'fr', 'de', 'es', 'pt', 'it', 'zh', 'ko', 'ja'] as const) {
+    assert.ok(TRANSLATIONS[lang].resizePreviewHint.trim().length > 0);
+  }
+});
+
+test('PDF417 validation, SVG styling, UTF-8 recovery, and ZXing scan round-trip work end-to-end', () => {
+  assert.ok(BARCODE_FORMATS.includes('PDF_417'));
+  assert.ok(getOrderedCodeStandards().includes('PDF_417'));
+  assert.equal(mapNativeCodeFormat('PDF_417'), 'PDF_417');
+  assert.equal(mapNativeCodeFormat('pdf417'), 'PDF_417');
+  assert.equal(resolveSafeCodeFormat('ECTODE-PDF417-2026', 'PDF_417'), 'PDF_417');
+
+  assert.equal(validateBarcodePayload('', 'PDF_417').errorKey, 'empty');
+  assert.equal(validateBarcodePayload('A'.repeat(1001), 'PDF_417').errorKey, 'pdf417Length');
+  assert.equal(validateBarcodePayload('Привет Ectode 2026!\nGate 14', 'PDF_417').valid, true);
+
+  const styledSvg = buildPdf417SvgString('ECTODE-PDF417-2026', {
+    fgColor: '#1b5e20',
+    bgColor: '#ffffff',
+    transparentBg: true,
+    useGradient: true,
+    gradientColor: '#6d28d9',
+  });
+  assert.match(styledSvg, /linearGradient id="ectode-pdf417-grad"/);
+  assert.match(styledSvg, /url\(#ectode-pdf417-grad\)/);
+  assert.equal(/<rect\b/i.test(styledSvg), false);
+
+  for (const payload of [
+    'ECTODE-PDF417-2026',
+    'Line1\nLine2\nGate-A12',
+    'Привет Ectode 2026!',
+    '東京 Gate 42 ✓',
+  ]) {
+    const matrix = buildPdf417Matrix(payload);
+    const { luminances, width, height } = renderPdf417MatrixToLuminance(matrix, 3, 4);
+    const rgba = new Uint8ClampedArray(width * height * 4);
+    for (let i = 0; i < width * height; i += 1) {
+      const v = luminances[i];
+      rgba[i * 4] = v;
+      rgba[i * 4 + 1] = v;
+      rgba[i * 4 + 2] = v;
+      rgba[i * 4 + 3] = 255;
+    }
+
+    const scanned = scanBarcodeWithZxing({ data: rgba, width, height } as ImageData);
+    assert.ok(scanned, `Expected ZXing to decode PDF417 payload: ${payload}`);
+    assert.equal(scanned.format, 'PDF_417');
+    assert.equal(scanned.data, payload);
+
+    const parsed = parseQrContent(scanned.data, scanned.format);
+    assert.equal(parsed.codeFormat, 'PDF_417');
+    assert.equal(parsed.type, 'barcode');
+
+    const draft = buildCodeEditorDraft({ rawContent: scanned.data, codeFormat: scanned.format });
+    assert.equal(draft.template, 'barcode');
+    assert.equal(draft.barcodeFormat, 'PDF_417');
+    assert.equal(draft.barcodeValue, payload.trim());
+  }
+
+  // decodePdf417Text recovers UTF-8 bytes from ISO-8859-1 / Windows-1252 without corrupting genuine ISO-8859-1 or ASCII
+  assert.equal(decodePdf417Text('Plain ASCII 123'), 'Plain ASCII 123');
+  assert.equal(decodePdf417Text('caf\u00e9'), 'caf\u00e9');
+  assert.equal(decodePdf417Text('\u00d0\u0178\u00d1\u20ac\u00d0\u00b8\u00d0\u00b2\u00d0\u00b5\u00d1\u201a'), 'Привет');
+
+  for (const lang of ['ru', 'en', 'fr', 'de', 'es', 'pt', 'it', 'zh', 'ko', 'ja'] as const) {
+    assert.ok(TRANSLATIONS[lang].barcodeErrPdf417Length.trim().length > 0);
+  }
+});
+
 
 
 

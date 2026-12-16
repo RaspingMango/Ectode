@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { X, SunMedium, Smartphone, Sparkles } from 'lucide-react';
 import { CodeFormat, getBarcodeFormatLabel, is1DBarcodeFormat, resolveSafeCodeFormat } from '../utils/qrLogic';
 import { generateQrDataUrl } from '../utils/qrRenderer';
+import { normalizeQrEcc, type QrErrorCorrectionLevel } from '../utils/qrStyle';
 import { enableMaxTurnstileBrightness, restoreTurnstileBrightness } from '../utils/brightness';
 import { Language, TRANSLATIONS } from '../utils/i18n';
 
@@ -11,6 +12,7 @@ interface TurnstileModalProps {
   title: string;
   rawContent: string;
   codeFormat?: CodeFormat;
+  ecc?: QrErrorCorrectionLevel;
   folderName?: string;
   lang?: Language;
 }
@@ -21,12 +23,14 @@ export function TurnstileModal({
   title,
   rawContent,
   codeFormat = 'QR_CODE',
+  ecc,
   folderName,
   lang = 'ru',
 }: TurnstileModalProps) {
   const t = TRANSLATIONS[lang];
   const [dataUrl, setDataUrl] = useState<string>('');
   const safeFormat = resolveSafeCodeFormat(rawContent || '', codeFormat);
+  const resolvedEcc = normalizeQrEcc(ecc, 'H');
   const isBarcode = is1DBarcodeFormat(safeFormat);
 
   useEffect(() => {
@@ -35,7 +39,7 @@ export function TurnstileModal({
     generateQrDataUrl(rawContent, {
       fgColor: '#000000',
       bgColor: '#ffffff',
-      ecc: 'H',
+      ecc: resolvedEcc,
       margin: 2,
       width: 900,
       codeFormat: safeFormat,
@@ -66,7 +70,7 @@ export function TurnstileModal({
         wakeLock.release().catch(() => {});
       }
     };
-  }, [isOpen, rawContent, safeFormat]);
+  }, [isOpen, rawContent, resolvedEcc, safeFormat]);
 
   if (!isOpen) return null;
 

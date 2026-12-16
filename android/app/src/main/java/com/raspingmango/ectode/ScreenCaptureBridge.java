@@ -5,11 +5,13 @@ public final class ScreenCaptureBridge {
     public static final class DetectionResult {
         public final String data;
         public final String format;
+        public final String errorCorrectionLevel;
         public final long timestamp;
 
-        public DetectionResult(String data, String format, long timestamp) {
+        public DetectionResult(String data, String format, String errorCorrectionLevel, long timestamp) {
             this.data = data;
             this.format = format;
+            this.errorCorrectionLevel = errorCorrectionLevel;
             this.timestamp = timestamp;
         }
     }
@@ -56,10 +58,14 @@ public final class ScreenCaptureBridge {
     }
 
     public static void publishDetected(String data, String format) {
+        publishDetected(data, format, null);
+    }
+
+    public static void publishDetected(String data, String format, String errorCorrectionLevel) {
         if (data == null || data.isEmpty()) return;
         Listener currentListener;
         synchronized (LOCK) {
-            pendingDetection = new DetectionResult(data, format, System.currentTimeMillis());
+            pendingDetection = new DetectionResult(data, format, errorCorrectionLevel, System.currentTimeMillis());
             currentListener = listener;
         }
         if (currentListener != null) {
@@ -68,11 +74,15 @@ public final class ScreenCaptureBridge {
     }
 
     public static void publishIfAbsent(String data, String format) {
+        publishIfAbsent(data, format, null);
+    }
+
+    public static void publishIfAbsent(String data, String format, String errorCorrectionLevel) {
         if (data == null || data.isEmpty()) return;
         Listener currentListener = null;
         synchronized (LOCK) {
             if (pendingDetection == null) {
-                pendingDetection = new DetectionResult(data, format, System.currentTimeMillis());
+                pendingDetection = new DetectionResult(data, format, errorCorrectionLevel, System.currentTimeMillis());
                 currentListener = listener;
             }
         }

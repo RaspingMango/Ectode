@@ -1,4 +1,11 @@
-import { useState, useMemo, useEffect, useRef } from 'react';
+import {
+  CSSProperties,
+  PointerEvent as ReactPointerEvent,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import {
   Type,
   Globe,
@@ -38,12 +45,16 @@ import {
   getSampleBarcodeValue,
   is1DBarcodeFormat,
   suggestFolderForType,
+  supportsBarcodeValueText,
   validateBarcodePayload,
 } from '../utils/qrLogic';
 import {
   CodeEditorDraft,
   GeneratorTemplate,
+  QR_FORMAT_TEMPLATES,
+  QrFormatTemplate,
   computeGeneratorDirtyState,
+  getOrderedCodeStandards,
 } from '../utils/codeEditor';
 import { generateQrDataUrl, downloadQr, copyQrToClipboard } from '../utils/qrRenderer';
 import { TurnstileModal } from './TurnstileModal';
@@ -65,6 +76,13 @@ import {
   hasAdvancedQrCustomization,
 } from '../utils/qrStyle';
 import { useMouseHorizontalScroll } from '../hooks/useMouseHorizontalScroll';
+import {
+  PREVIEW_PANEL_MAX_HEIGHT,
+  PREVIEW_PANEL_MIN_HEIGHT,
+  computeResizedPreviewHeight,
+  loadPreviewPanelHeight,
+  savePreviewPanelHeight,
+} from '../utils/storage';
 
 interface GeneratorViewProps {
   folders: Folder[];
@@ -98,6 +116,9 @@ export function GeneratorView({
   const isEditMode = Boolean(editDraft);
 
   const [template, setTemplate] = useState<GeneratorTemplate>(editDraft?.template ?? 'text');
+  const [lastQrTemplate, setLastQrTemplate] = useState<QrFormatTemplate>(
+    editDraft && editDraft.template !== 'barcode' ? editDraft.template : 'text'
+  );
 
   // Form Fields
   const [textContent, setTextContent] = useState(editDraft?.textContent ?? '');
@@ -163,9 +184,80 @@ export function GeneratorView({
   const [copiedImage, setCopiedImage] = useState(false);
   const [isDownloaded, setIsDownloaded] = useState(false);
   const templateStripScroll = useMouseHorizontalScroll<HTMLDivElement>();
+  const [customPreviewHeight, setCustomPreviewHeight] = useState<number | null>(() =>
+    loadPreviewPanelHeight()
+  );
+  const [isResizingPreview, setIsResizingPreview] = useState(false);
+  const previewCardRef = useRef<HTMLDivElement>(null);
+  const resizeDragCleanupRef = useRef<(() => void) | null>(null);
+
+  useEffect(() => {
+    return () => {
+      resizeDragCleanupRef.current?.();
+    };
+  }, []);
+
+  const handlePreviewResizePointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0 || !previewCardRef.current) return;
+    e.preventDefault();
+
+    resizeDragCleanupRef.current?.();
+
+    const startY = e.clientY;
+    const startHeight = previewCardRef.current.getBoundingClientRect().height;
+    let latestHeight = computeResizedPreviewHeight({
+      startHeight,
+      deltaY: 0,
+      minHeight: PREVIEW_PANEL_MIN_HEIGHT,
+      maxHeight: PREVIEW_PANEL_MAX_HEIGHT,
+    });
+    let hasMoved = false;
+
+    const prevUserSelect = document.body.style.userSelect;
+    const prevCursor = document.body.style.cursor;
+    document.body.style.userSelect = 'none';
+    document.body.style.cursor = 'ns-resize';
+    setIsResizingPreview(true);
+
+    const handlePointerMove = (moveEvent: PointerEvent) => {
+      const deltaY = moveEvent.clientY - startY;
+      if (!hasMoved && Math.abs(deltaY) < 2) return;
+      hasMoved = true;
+      latestHeight = computeResizedPreviewHeight({
+        startHeight,
+        deltaY,
+        minHeight: PREVIEW_PANEL_MIN_HEIGHT,
+        maxHeight: PREVIEW_PANEL_MAX_HEIGHT,
+      });
+      setCustomPreviewHeight(latestHeight);
+    };
+
+    const cleanupListeners = () => {
+      window.removeEventListener('pointermove', handlePointerMove);
+      window.removeEventListener('pointerup', finishDrag);
+      window.removeEventListener('pointercancel', finishDrag);
+      document.body.style.userSelect = prevUserSelect;
+      document.body.style.cursor = prevCursor;
+      setIsResizingPreview(false);
+      resizeDragCleanupRef.current = null;
+    };
+
+    const finishDrag = () => {
+      cleanupListeners();
+      if (hasMoved) {
+        savePreviewPanelHeight(latestHeight);
+      }
+    };
+
+    resizeDragCleanupRef.current = cleanupListeners;
+    window.addEventListener('pointermove', handlePointerMove);
+    window.addEventListener('pointerup', finishDrag);
+    window.addEventListener('pointercancel', finishDrag);
+  };
 
   const activeCodeFormat: CodeFormat = template === 'barcode' ? barcodeFormat : 'QR_CODE';
   const isBarcodeMode = is1DBarcodeFormat(activeCodeFormat);
+  const hasBarcodeTextOption = supportsBarcodeValueText(activeCodeFormat);
 
   const barcodeValidation = useMemo<BarcodeValidationResult>(() => {
     if (!isBarcodeMode) {
@@ -188,6 +280,7 @@ export function GeneratorView({
       case 'code39Chars': return t.barcodeErrCode39;
       case 'itfDigits': return t.barcodeErrItf;
       case 'codabarChars': return t.barcodeErrCodabar;
+      case 'pdf417Length': return t.barcodeErrPdf417Length;
       case 'code128Ascii':
       default:
         return t.barcodeErrCode128;
@@ -331,7 +424,7 @@ export function GeneratorView({
       gradientColor,
       ...(isBarcodeMode
         ? {
-            hideBarcodeText,
+            hideBarcodeText: hasBarcodeTextOption ? hideBarcodeText : false,
           }
         : {
             shapeStyle,
@@ -346,6 +439,7 @@ export function GeneratorView({
       bgColor,
       ecc,
       isBarcodeMode,
+      hasBarcodeTextOption,
       hideBarcodeText,
       shapeStyle,
       transparentBg,
@@ -361,9 +455,9 @@ export function GeneratorView({
   const hasCustomQrStyle = useMemo(
     () =>
       isBarcodeMode
-        ? transparentBg || useGradient || hideBarcodeText
+        ? transparentBg || useGradient || (hasBarcodeTextOption && hideBarcodeText)
         : hasAdvancedQrCustomization(activeQrStyle),
-    [isBarcodeMode, transparentBg, useGradient, hideBarcodeText, activeQrStyle]
+    [isBarcodeMode, hasBarcodeTextOption, transparentBg, useGradient, hideBarcodeText, activeQrStyle]
   );
 
   useEffect(() => {
@@ -609,17 +703,27 @@ export function GeneratorView({
     }
   };
 
-  const templatesList = [
-    { id: 'text', label: t.templateText, icon: Type },
-    { id: 'url', label: t.templateUrl, icon: Globe },
-    { id: 'wifi', label: t.templateWifi, icon: Wifi },
-    { id: 'ticket', label: t.templateTicket, icon: Ticket },
-    { id: 'loyalty', label: t.templateLoyalty, icon: CreditCard },
-    { id: 'barcode', label: t.templateBarcode, icon: Barcode },
-    { id: 'vcard', label: t.templateContact, icon: User },
-    { id: 'phone', label: t.templatePhone, icon: Phone },
-    { id: 'email', label: t.templateEmail, icon: Mail },
-  ] as const;
+  const codeStandardsList = getOrderedCodeStandards().map((std) => ({
+    id: std,
+    label: std === 'QR_CODE' ? t.codeKindQr : getBarcodeFormatLabel(std),
+  }));
+
+  const qrFormatConfig: Record<QrFormatTemplate, { label: string; icon: typeof Type }> = {
+    text: { label: t.templateText, icon: Type },
+    url: { label: t.templateUrl, icon: Globe },
+    wifi: { label: t.templateWifi, icon: Wifi },
+    ticket: { label: t.templateTicket, icon: Ticket },
+    loyalty: { label: t.templateLoyalty, icon: CreditCard },
+    vcard: { label: t.templateContact, icon: User },
+    phone: { label: t.templatePhone, icon: Phone },
+    email: { label: t.templateEmail, icon: Mail },
+  };
+
+  const qrFormatsList = QR_FORMAT_TEMPLATES.map((id) => ({
+    id,
+    label: qrFormatConfig[id].label,
+    icon: qrFormatConfig[id].icon,
+  }));
 
   return (
     <div className="flex flex-col h-full w-full max-w-4xl mx-auto px-4 py-2 space-y-4">
@@ -666,25 +770,30 @@ export function GeneratorView({
         </div>
       )}
 
-      {/* Material You 3 Filter Chips for Templates */}
+      {/* Material You 3 Filter Chips for Code Standards (QR Code first, followed by Barcode standards) */}
       <div
         ref={templateStripScroll.containerRef}
         data-testid="template-chips-scroll"
         {...templateStripScroll.scrollHandlers}
-        className={`flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none ${templateStripScroll.dragClassName}`}
+        className={`flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none ${templateStripScroll.dragClassName}`}
       >
-        {templatesList.map((tItem) => {
-          const Icon = tItem.icon;
-          const isSelected = template === tItem.id;
+        {codeStandardsList.map((stdItem) => {
+          const isSelected = activeCodeFormat === stdItem.id;
           return (
             <button
-              key={tItem.id}
+              key={stdItem.id}
               type="button"
+              data-testid={`code-standard-chip-${stdItem.id}`}
               onClick={() => {
-                playTapSound();
-                setTemplate(tItem.id);
+                if (stdItem.id === 'QR_CODE') {
+                  playTapSound();
+                  setTemplate(lastQrTemplate);
+                } else {
+                  setTemplate('barcode');
+                  handleSelectBarcodeFormat(stdItem.id);
+                }
               }}
-              className={`px-4 py-2 rounded-full text-xs font-semibold whitespace-nowrap transition-all duration-200 flex items-center gap-2 shrink-0 ${
+              className={`px-3.5 py-2 rounded-full text-xs font-semibold whitespace-nowrap transition-all duration-200 shrink-0 ${
                 isSelected
                   ? isDark
                     ? 'bg-[#a8f09b] text-[#0b3810] font-bold shadow-md'
@@ -692,21 +801,56 @@ export function GeneratorView({
                   : 'bg-[#1e1f23] text-[#c4c7c5] hover:bg-[#282a2f] border border-white/[0.04]'
               }`}
             >
-              <Icon className="w-4 h-4" />
-              <span>{tItem.label}</span>
+              {stdItem.label}
             </button>
           );
         })}
       </div>
 
       {/* Main Grid: Form on Left, Live Preview on Right */}
-      <div className="grid grid-cols-1 md:grid-cols-12 gap-4">
+      <div className="grid grid-cols-1 md:grid-cols-12 md:items-start gap-4">
         {/* Input Form Column (7 cols on desktop) */}
         <div className="md:col-span-7 bg-[#1e1f23] rounded-[28px] p-5 sm:p-6 space-y-4 shadow-xl border border-white/[0.04]">
           <h4 className="font-bold text-sm text-[#e3e2e6] flex items-center gap-2">
             <span className={`w-2.5 h-2.5 rounded-full ${isDark ? 'bg-[#a8f09b]' : 'bg-[#2e6c31]'}`} />
             <span>{t.generatorTitle}</span>
           </h4>
+
+          {!isBarcodeMode && (
+            <div data-testid="qr-format-selector">
+              <label className="text-xs font-semibold text-[#c4c7c5] block mb-2">
+                {t.qrFormatSelectLabel}
+              </label>
+              <div className="flex flex-wrap gap-1.5">
+                {qrFormatsList.map((qrFmt) => {
+                  const Icon = qrFmt.icon;
+                  const isFmtSelected = template === qrFmt.id;
+                  return (
+                    <button
+                      key={qrFmt.id}
+                      type="button"
+                      data-testid={`qr-format-chip-${qrFmt.id}`}
+                      onClick={() => {
+                        playTapSound();
+                        setLastQrTemplate(qrFmt.id);
+                        setTemplate(qrFmt.id);
+                      }}
+                      className={`px-3 py-1.5 rounded-full text-xs font-bold transition-all flex items-center gap-1.5 ${
+                        isFmtSelected
+                          ? isDark
+                            ? 'bg-[#a8f09b] text-[#0b3810] shadow-sm'
+                            : 'bg-[#2e6c31] text-white shadow-sm'
+                          : 'bg-[#282a2f] text-[#c4c7c5] hover:bg-[#33353a]'
+                      }`}
+                    >
+                      <Icon className="w-3.5 h-3.5 shrink-0" />
+                      <span>{qrFmt.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           {template === 'text' && (
             <div>
@@ -871,33 +1015,6 @@ export function GeneratorView({
           {template === 'barcode' && (
             <div className="space-y-3.5">
               <div>
-                <label className="text-xs font-semibold text-[#c4c7c5] block mb-2">
-                  {t.barcodeFormatSelectLabel}
-                </label>
-                <div className="flex flex-wrap gap-1.5">
-                  {BARCODE_FORMATS.map((fmt) => {
-                    const isFmtSelected = barcodeFormat === fmt;
-                    return (
-                      <button
-                        key={fmt}
-                        type="button"
-                        onClick={() => handleSelectBarcodeFormat(fmt)}
-                        className={`px-3 py-1.5 rounded-full text-xs font-bold transition-all ${
-                          isFmtSelected
-                            ? isDark
-                              ? 'bg-[#a8f09b] text-[#0b3810] shadow-sm'
-                              : 'bg-[#2e6c31] text-white shadow-sm'
-                            : 'bg-[#282a2f] text-[#c4c7c5] hover:bg-[#33353a]'
-                        }`}
-                      >
-                        {getBarcodeFormatLabel(fmt)}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div>
                 <div className="flex items-center justify-between mb-1">
                   <label className="text-xs font-semibold text-[#c4c7c5]">
                     {t.barcodeValueLabel}
@@ -916,13 +1033,23 @@ export function GeneratorView({
                     <span>{t.barcodeSampleFill}</span>
                   </button>
                 </div>
-                <input
-                  type="text"
-                  value={barcodeValue}
-                  onChange={(e) => setBarcodeValue(e.target.value)}
-                  placeholder={getSampleBarcodeValue(barcodeFormat)}
-                  className="w-full px-4 py-2.5 rounded-2xl bg-[#282a2f] text-sm text-[#e3e2e6] placeholder:text-[#8e918f] focus:outline-none focus:ring-2 focus:ring-[#a8f09b] border-none font-mono"
-                />
+                {barcodeFormat === 'PDF_417' ? (
+                  <textarea
+                    rows={3}
+                    value={barcodeValue}
+                    onChange={(e) => setBarcodeValue(e.target.value)}
+                    placeholder={getSampleBarcodeValue(barcodeFormat)}
+                    className="w-full px-4 py-2.5 rounded-2xl bg-[#282a2f] text-sm text-[#e3e2e6] placeholder:text-[#8e918f] focus:outline-none focus:ring-2 focus:ring-[#a8f09b] border-none font-mono resize-y"
+                  />
+                ) : (
+                  <input
+                    type="text"
+                    value={barcodeValue}
+                    onChange={(e) => setBarcodeValue(e.target.value)}
+                    placeholder={getSampleBarcodeValue(barcodeFormat)}
+                    className="w-full px-4 py-2.5 rounded-2xl bg-[#282a2f] text-sm text-[#e3e2e6] placeholder:text-[#8e918f] focus:outline-none focus:ring-2 focus:ring-[#a8f09b] border-none font-mono"
+                  />
+                )}
               </div>
 
               {barcodeErrorText && (
@@ -1080,71 +1207,94 @@ export function GeneratorView({
         </div>
 
         {/* Live Pristine Preview Column (5 cols on desktop) */}
-        <div className="md:col-span-5 flex flex-col justify-between bg-[#1e1f23] rounded-[28px] p-5 sm:p-6 shadow-xl space-y-4 border border-white/[0.04]">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-[#e3e2e6] flex items-center gap-1.5">
-              <Sparkles className={`w-4 h-4 ${isDark ? 'text-[#a8f09b]' : 'text-[#2e6c31]'}`} />
-              {t.liveVectorPreview}
-            </span>
-            {showTurnstileMode && (
-              <button
-                type="button"
-                onClick={() => {
-                  if (!canGenerate) return;
-                  playTapSound();
-                  setShowTurnstile(true);
-                }}
-                disabled={!canGenerate}
-                className={`px-3 py-1.5 rounded-full disabled:opacity-40 text-xs font-semibold flex items-center gap-1 transition-colors active:scale-95 ${
-                  isDark
-                    ? 'bg-[#244927] hover:bg-[#2f5c33] text-[#c4fbb8]'
-                    : 'bg-[#e8f5e9] hover:bg-[#d7eed9] text-[#1b5e20]'
-                }`}
-              >
-                <Maximize2 className={`w-3 h-3 ${isDark ? 'text-[#a8f09b]' : 'text-[#2e6c31]'}`} />
-                <span>{t.turnstileBtn}</span>
-              </button>
-            )}
-          </div>
-
-          {/* Clean Preview Center Card */}
-          <div className="flex flex-col items-center justify-center p-4 bg-[#1a1b1f] rounded-[24px] border border-white/[0.04]">
-            <div
-              className={`rounded-3xl shadow-xl transition-all my-2 border border-black/10 flex items-center justify-center ${
-                isBarcodeMode ? 'w-full px-4 py-5' : 'p-4'
-              } ${transparentBg ? 'bg-checkerboard' : ''}`}
-              style={transparentBg ? undefined : { backgroundColor: bgColor }}
-            >
-              {isBarcodeMode && barcodeErrorText ? (
-                <div className="w-full h-36 flex flex-col items-center justify-center text-center px-3 gap-2">
-                  <Barcode className="w-8 h-8 text-slate-400" />
-                  <span className="text-xs font-semibold text-slate-600">{barcodeErrorText}</span>
-                </div>
-              ) : previewDataUrl ? (
-                <img
-                  src={previewDataUrl}
-                  alt={isBarcodeMode ? 'Barcode Preview' : 'QR Preview'}
-                  className={
-                    isBarcodeMode
-                      ? 'w-full h-36 sm:h-40 object-contain'
-                      : 'w-48 h-48 sm:w-56 sm:h-56 object-contain image-rendering-pixelated'
-                  }
-                />
-              ) : (
-                <div className={isBarcodeMode ? 'w-full h-36 flex items-center justify-center' : 'w-48 h-48 flex items-center justify-center'}>
-                  <div className={`w-6 h-6 border-2 ${isDark ? 'border-[#a8f09b]' : 'border-[#2e6c31]'} border-t-transparent rounded-full animate-spin`} />
-                </div>
+        <div
+          ref={previewCardRef}
+          data-testid="preview-panel-card"
+          style={
+            customPreviewHeight !== null
+              ? ({ '--preview-card-height': `${customPreviewHeight}px` } as CSSProperties)
+              : undefined
+          }
+          className={`md:col-span-5 md:sticky md:top-20 md:self-start flex flex-col bg-[#1e1f23] rounded-[28px] p-4 sm:p-5 md:pb-2.5 shadow-xl gap-3.5 border border-white/[0.04] max-h-[calc(100dvh-10.5rem)] ${
+            customPreviewHeight !== null
+              ? 'md:max-h-none md:h-[var(--preview-card-height)]'
+              : 'md:max-h-[calc(100dvh-14.5rem)]'
+          } overflow-hidden`}
+        >
+          <div className="shrink-0 space-y-3">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold text-[#e3e2e6] flex items-center gap-1.5">
+                <Sparkles className={`w-4 h-4 ${isDark ? 'text-[#a8f09b]' : 'text-[#2e6c31]'}`} />
+                {t.liveVectorPreview}
+              </span>
+              {showTurnstileMode && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!canGenerate) return;
+                    playTapSound();
+                    setShowTurnstile(true);
+                  }}
+                  disabled={!canGenerate}
+                  className={`px-3 py-1.5 rounded-full disabled:opacity-40 text-xs font-semibold flex items-center gap-1 transition-colors active:scale-95 ${
+                    isDark
+                      ? 'bg-[#244927] hover:bg-[#2f5c33] text-[#c4fbb8]'
+                      : 'bg-[#e8f5e9] hover:bg-[#d7eed9] text-[#1b5e20]'
+                  }`}
+                >
+                  <Maximize2 className={`w-3 h-3 ${isDark ? 'text-[#a8f09b]' : 'text-[#2e6c31]'}`} />
+                  <span>{t.turnstileBtn}</span>
+                </button>
               )}
             </div>
-            <span className="text-xs text-[#8e918f] font-medium">
-              {isBarcodeMode
-                ? `${getBarcodeFormatLabel(activeCodeFormat)} • ${t.pristineVectorQuality}`
-                : `${t.pristineVectorQuality} • ${t.eccCorrection}: ${ecc}`}
-            </span>
+
+            {/* Clean Preview Center Card (pinned above scrollable controls) */}
+            <div
+              data-testid="preview-pinned-card"
+              className="flex flex-col items-center justify-center p-3 sm:p-4 bg-[#1a1b1f] rounded-[24px] border border-white/[0.04]"
+            >
+              <div
+                className={`rounded-3xl shadow-xl transition-all my-1 sm:my-1.5 border border-black/10 flex items-center justify-center ${
+                  isBarcodeMode ? 'w-full px-4 py-4' : 'p-3 sm:p-3.5'
+                } ${transparentBg ? 'bg-checkerboard' : ''}`}
+                style={transparentBg ? undefined : { backgroundColor: bgColor }}
+              >
+                {isBarcodeMode && barcodeErrorText ? (
+                  <div className="w-full h-32 sm:h-36 flex flex-col items-center justify-center text-center px-3 gap-2">
+                    <Barcode className="w-8 h-8 text-slate-400" />
+                    <span className="text-xs font-semibold text-slate-600">{barcodeErrorText}</span>
+                  </div>
+                ) : previewDataUrl ? (
+                  <img
+                    src={previewDataUrl}
+                    alt={isBarcodeMode ? 'Barcode Preview' : 'QR Preview'}
+                    className={
+                      isBarcodeMode
+                        ? 'w-full h-32 sm:h-36 object-contain'
+                        : 'w-40 h-40 sm:w-48 sm:h-48 object-contain image-rendering-pixelated'
+                    }
+                  />
+                ) : (
+                  <div className={isBarcodeMode ? 'w-full h-32 sm:h-36 flex items-center justify-center' : 'w-40 h-40 sm:w-48 sm:h-48 flex items-center justify-center'}>
+                    <div className={`w-6 h-6 border-2 ${isDark ? 'border-[#a8f09b]' : 'border-[#2e6c31]'} border-t-transparent rounded-full animate-spin`} />
+                  </div>
+                )}
+              </div>
+              <span className="text-xs text-[#8e918f] font-medium">
+                {isBarcodeMode
+                  ? `${getBarcodeFormatLabel(activeCodeFormat)} • ${t.pristineVectorQuality}`
+                  : `${t.pristineVectorQuality} • ${t.eccCorrection}: ${ecc}`}
+              </span>
+            </div>
           </div>
 
-          {/* Material You Palette, Custom RGB Picker & ECC */}
-          <div className="bg-[#1a1b1f] rounded-[24px] p-3.5 border border-white/[0.04] space-y-3.5">
+          {/* Scrollable Palette, RGB, ECC, Advanced Style & Export Controls */}
+          <div
+            data-testid="preview-controls-scroll"
+            className="flex-1 min-h-0 overflow-y-auto overscroll-contain ectode-scroll-thin pr-1 space-y-3.5 pb-1"
+          >
+            {/* Material You Palette, Custom RGB Picker & ECC */}
+            <div className="bg-[#1a1b1f] rounded-[24px] p-3.5 border border-white/[0.04] space-y-3.5">
             <CodeColorPicker
               fgColor={fgColor}
               bgColor={bgColor}
@@ -1282,15 +1432,17 @@ export function GeneratorView({
                         onToggle={() => setTransparentBg((prev) => !prev)}
                       />
 
-                      <div className={`pt-2.5 border-t ${isDark ? 'border-white/[0.06]' : 'border-black/[0.06]'}`}>
-                        <CompactToggle
-                          label={t.hideBarcodeTextLabel}
-                          checked={hideBarcodeText}
-                          isDark={isDark}
-                          testId="barcode-toggle-hide-text"
-                          onToggle={() => setHideBarcodeText((prev) => !prev)}
-                        />
-                      </div>
+                      {hasBarcodeTextOption && (
+                        <div className={`pt-2.5 border-t ${isDark ? 'border-white/[0.06]' : 'border-black/[0.06]'}`}>
+                          <CompactToggle
+                            label={t.hideBarcodeTextLabel}
+                            checked={hideBarcodeText}
+                            isDark={isDark}
+                            testId="barcode-toggle-hide-text"
+                            onToggle={() => setHideBarcodeText((prev) => !prev)}
+                          />
+                        </div>
+                      )}
 
                       <div className={`pt-2.5 border-t space-y-2.5 ${isDark ? 'border-white/[0.06]' : 'border-black/[0.06]'}`}>
                         <div className="flex items-center justify-between gap-2">
@@ -1380,56 +1532,110 @@ export function GeneratorView({
             </div>
           </div>
 
-          {/* Export & Save Action Buttons */}
-          <div className="space-y-2.5 pt-2">
-            <button
-              type="button"
-              onClick={handleSave}
-              disabled={savedSuccess || !canGenerate}
-              className={`w-full py-3.5 px-5 rounded-full font-bold text-sm flex items-center justify-center gap-2 shadow-md active:scale-95 disabled:opacity-40 transition-all ${
-                isDark
-                  ? 'bg-[#a8f09b] hover:brightness-105 text-[#0b3810]'
-                  : 'bg-[#2e6c31] hover:bg-[#255928] text-white'
-              }`}
-            >
-              {savedSuccess ? (
-                <>
-                  <CheckCircle2 className="w-4 h-4" />
-                  <span>{editDraft?.existingId ? t.changesSavedToast : t.savedToGalleryGen}</span>
-                </>
-              ) : (
-                <>
-                  <BookmarkPlus className="w-4 h-4" />
-                  <span>{editDraft?.existingId ? t.saveChangesBtn : t.saveToGalleryGen}</span>
-                </>
-              )}
-            </button>
-
-            <div className="grid grid-cols-2 gap-2">
-              <DownloadButton
-                defaultFormat={defaultDownloadFormat}
-                onDownload={handleDownload}
-                downloaded={isDownloaded}
-                disabled={!canGenerate}
-                layout="compact"
-                menuPlacement="top"
-                lang={lang}
-                theme={theme}
-              />
+            {/* Export & Save Action Buttons */}
+            <div className="space-y-2.5 pt-1">
               <button
                 type="button"
-                onClick={handleCopyImage}
-                disabled={!canGenerate}
-                className="py-2.5 px-3 rounded-2xl bg-[#282a2f] hover:bg-[#33353a] disabled:opacity-40 text-[#e3e2e6] text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors"
+                onClick={handleSave}
+                disabled={savedSuccess || !canGenerate}
+                className={`w-full py-3.5 px-5 rounded-full font-bold text-sm flex items-center justify-center gap-2 shadow-md active:scale-95 disabled:opacity-40 transition-all ${
+                  isDark
+                    ? 'bg-[#a8f09b] hover:brightness-105 text-[#0b3810]'
+                    : 'bg-[#2e6c31] hover:bg-[#255928] text-white'
+                }`}
               >
-                {copiedImage ? (
-                  <Check className={`w-3.5 h-3.5 ${isDark ? 'text-[#a8f09b]' : 'text-[#2e6c31]'}`} />
+                {savedSuccess ? (
+                  <>
+                    <CheckCircle2 className="w-4 h-4" />
+                    <span>{editDraft?.existingId ? t.changesSavedToast : t.savedToGalleryGen}</span>
+                  </>
                 ) : (
-                  <Copy className={`w-3.5 h-3.5 ${isDark ? 'text-[#d0bcff]' : 'text-[#6d28d9]'}`} />
+                  <>
+                    <BookmarkPlus className="w-4 h-4" />
+                    <span>{editDraft?.existingId ? t.saveChangesBtn : t.saveToGalleryGen}</span>
+                  </>
                 )}
-                <span>{copiedImage ? t.copiedImage : t.copyImage}</span>
               </button>
+
+              <div className="grid grid-cols-2 gap-2">
+                <DownloadButton
+                  defaultFormat={defaultDownloadFormat}
+                  onDownload={handleDownload}
+                  downloaded={isDownloaded}
+                  disabled={!canGenerate}
+                  layout="compact"
+                  menuPlacement="top"
+                  lang={lang}
+                  theme={theme}
+                />
+                <button
+                  type="button"
+                  onClick={handleCopyImage}
+                  disabled={!canGenerate}
+                  className="py-2.5 px-3 rounded-2xl bg-[#282a2f] hover:bg-[#33353a] disabled:opacity-40 text-[#e3e2e6] text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors"
+                >
+                  {copiedImage ? (
+                    <Check className={`w-3.5 h-3.5 ${isDark ? 'text-[#a8f09b]' : 'text-[#2e6c31]'}`} />
+                  ) : (
+                    <Copy className={`w-3.5 h-3.5 ${isDark ? 'text-[#d0bcff]' : 'text-[#6d28d9]'}`} />
+                  )}
+                  <span>{copiedImage ? t.copiedImage : t.copyImage}</span>
+                </button>
+              </div>
             </div>
+          </div>
+
+          {/* Desktop Drag-to-Resize Handle */}
+          <div
+            role="separator"
+            aria-orientation="horizontal"
+            aria-label={t.resizePreviewHint}
+            aria-valuemin={PREVIEW_PANEL_MIN_HEIGHT}
+            aria-valuemax={PREVIEW_PANEL_MAX_HEIGHT}
+            aria-valuenow={customPreviewHeight ?? undefined}
+            tabIndex={0}
+            title={t.resizePreviewHint}
+            data-testid="preview-resize-handle"
+            onPointerDown={handlePreviewResizePointerDown}
+            onDoubleClick={() => {
+              setCustomPreviewHeight(null);
+              savePreviewPanelHeight(null);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                e.preventDefault();
+                const currentHeight =
+                  customPreviewHeight ??
+                  previewCardRef.current?.getBoundingClientRect().height ??
+                  600;
+                const nextHeight = computeResizedPreviewHeight({
+                  startHeight: currentHeight,
+                  deltaY: e.key === 'ArrowDown' ? 32 : -32,
+                  minHeight: PREVIEW_PANEL_MIN_HEIGHT,
+                  maxHeight: PREVIEW_PANEL_MAX_HEIGHT,
+                });
+                setCustomPreviewHeight(nextHeight);
+                savePreviewPanelHeight(nextHeight);
+              } else if (e.key === 'Home' || e.key === 'Escape') {
+                setCustomPreviewHeight(null);
+                savePreviewPanelHeight(null);
+              }
+            }}
+            className={`hidden md:flex shrink-0 items-center justify-center pt-2 pb-1 -mt-1 border-t cursor-ns-resize select-none touch-none group focus:outline-none ${
+              isDark ? 'border-white/[0.05]' : 'border-black/[0.06]'
+            }`}
+          >
+            <div
+              className={`h-1.5 rounded-full transition-all ${
+                isResizingPreview
+                  ? isDark
+                    ? 'w-20 bg-[#a8f09b]'
+                    : 'w-20 bg-[#2e6c31]'
+                  : isDark
+                    ? 'w-14 bg-white/20 group-hover:w-20 group-hover:bg-[#a8f09b]/85 group-focus-visible:bg-[#a8f09b]'
+                    : 'w-14 bg-black/20 group-hover:w-20 group-hover:bg-[#2e6c31]/85 group-focus-visible:bg-[#2e6c31]'
+              }`}
+            />
           </div>
         </div>
       </div>
@@ -1441,6 +1647,7 @@ export function GeneratorView({
           title={customTitle || 'Ectode'}
           rawContent={rawQrString}
           codeFormat={activeCodeFormat}
+          ecc={ecc}
           folderName={getLocalizedFolderName(selectedFolderId, folders.find((f) => f.id === selectedFolderId)?.name || '', lang)}
           lang={lang}
         />

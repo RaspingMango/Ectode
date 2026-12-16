@@ -33,8 +33,10 @@ public class MainActivity extends BridgeActivity {
         String capturedData = intent.getStringExtra(ScreenCaptureService.EXTRA_CAPTURED_DATA);
         if (capturedData == null || capturedData.isEmpty()) return;
         String capturedFormat = intent.getStringExtra(ScreenCaptureService.EXTRA_CAPTURED_FORMAT);
+        String capturedEcc = intent.getStringExtra(ScreenCaptureService.EXTRA_CAPTURED_ECC);
         intent.removeExtra(ScreenCaptureService.EXTRA_CAPTURED_DATA);
         intent.removeExtra(ScreenCaptureService.EXTRA_CAPTURED_FORMAT);
-        ScreenCaptureBridge.publishIfAbsent(capturedData, capturedFormat);
+        intent.removeExtra(ScreenCaptureService.EXTRA_CAPTURED_ECC);
+        ScreenCaptureBridge.publishIfAbsent(capturedData, capturedFormat, capturedEcc);
     }
 }

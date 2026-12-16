@@ -1,9 +1,11 @@
 import { Capacitor, PluginListenerHandle, registerPlugin } from '@capacitor/core';
 import type { CodeFormat } from './qrLogic';
+import { normalizeOptionalQrEcc, type QrErrorCorrectionLevel } from './qrStyle';
 
 export interface ScreenCaptureDetection {
   data: string;
   format?: string;
+  errorCorrectionLevel?: string;
   timestamp?: number;
 }
 
@@ -27,6 +29,7 @@ interface ScreenCapturePlugin {
     hasResult: boolean;
     data?: string;
     format?: string;
+    errorCorrectionLevel?: string;
     timestamp?: number;
   }>;
   startCapture(options: StartNativeScreenCaptureOptions): Promise<{
@@ -72,10 +75,17 @@ export function mapNativeCodeFormat(rawFormat?: string | null): CodeFormat {
       return 'ITF';
     case 'CODABAR':
       return 'CODABAR';
+    case 'PDF_417':
+    case 'PDF417':
+      return 'PDF_417';
     case 'QR_CODE':
     default:
       return 'QR_CODE';
   }
+}
+
+export function mapNativeErrorCorrectionLevel(rawEcc?: string | null): QrErrorCorrectionLevel | undefined {
+  return normalizeOptionalQrEcc(rawEcc);
 }
 
 export function shouldAcceptDetectedCode(
@@ -130,6 +140,7 @@ export async function consumePendingScreenDetection(): Promise<ScreenCaptureDete
       return {
         data: res.data,
         format: res.format,
+        errorCorrectionLevel: res.errorCorrectionLevel,
         timestamp: res.timestamp,
       };
     }

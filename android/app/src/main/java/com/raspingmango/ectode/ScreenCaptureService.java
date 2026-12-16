@@ -38,6 +38,7 @@ import com.google.zxing.MultiFormatReader;
 import com.google.zxing.RGBLuminanceSource;
 import com.google.zxing.ReaderException;
 import com.google.zxing.Result;
+import com.google.zxing.ResultMetadataType;
 import com.google.zxing.common.GlobalHistogramBinarizer;
 import com.google.zxing.common.HybridBinarizer;
 
@@ -45,6 +46,7 @@ import java.nio.ByteBuffer;
 import java.util.Arrays;
 import java.util.EnumMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 public class ScreenCaptureService extends Service {
@@ -62,6 +64,7 @@ public class ScreenCaptureService extends Service {
     public static final String EXTRA_QUICK_ONESHOT = "quickOneShot";
     public static final String EXTRA_CAPTURED_DATA = "capturedData";
     public static final String EXTRA_CAPTURED_FORMAT = "capturedFormat";
+    public static final String EXTRA_CAPTURED_ECC = "capturedEcc";
 
     public static final int ONGOING_NOTIF_ID = 4101;
     public static final int DETECTED_NOTIF_ID = 4102;
@@ -375,8 +378,9 @@ public class ScreenCaptureService extends Service {
             String format = decoded.getBarcodeFormat() != null
                 ? decoded.getBarcodeFormat().name()
                 : "QR_CODE";
+            String ecc = extractErrorCorrectionLevel(decoded);
 
-            onCodeFound(text, format);
+            onCodeFound(text, format, ecc);
         }
     }
 
@@ -432,9 +436,28 @@ public class ScreenCaptureService extends Service {
         return reusableRotatedPixels;
     }
 
-    private void onCodeFound(String text, String format) {
-        ScreenCaptureBridge.publishDetected(text, format);
-        showDetectedNotification(text, format);
+    private static String extractErrorCorrectionLevel(Result result) {
+        if (result == null || result.getBarcodeFormat() != BarcodeFormat.QR_CODE) {
+            return null;
+        }
+        Map<ResultMetadataType, Object> metadata = result.getResultMetadata();
+        if (metadata == null) {
+            return null;
+        }
+        Object raw = metadata.get(ResultMetadataType.ERROR_CORRECTION_LEVEL);
+        if (raw == null) {
+            return null;
+        }
+        String level = raw.toString().trim().toUpperCase(Locale.US);
+        if ("L".equals(level) || "M".equals(level) || "Q".equals(level) || "H".equals(level)) {
+            return level;
+        }
+        return null;
+    }
+
+    private void onCodeFound(String text, String format, String ecc) {
+        ScreenCaptureBridge.publishDetected(text, format, ecc);
+        showDetectedNotification(text, format, ecc);
 
         Handler mainHandler = new Handler(Looper.getMainLooper());
         mainHandler.post(() -> {
@@ -442,6 +465,9 @@ public class ScreenCaptureService extends Service {
                 Intent openIntent = new Intent(this, MainActivity.class);
                 openIntent.putExtra(EXTRA_CAPTURED_DATA, text);
                 openIntent.putExtra(EXTRA_CAPTURED_FORMAT, format);
+                if (ecc != null) {
+                    openIntent.putExtra(EXTRA_CAPTURED_ECC, ecc);
+                }
                 openIntent.addFlags(
                     Intent.FLAG_ACTIVITY_NEW_TASK
                         | Intent.FLAG_ACTIVITY_SINGLE_TOP
@@ -469,6 +495,7 @@ public class ScreenCaptureService extends Service {
             BarcodeFormat.CODE_39,
             BarcodeFormat.ITF,
             BarcodeFormat.CODABAR,
+            BarcodeFormat.PDF_417,
             BarcodeFormat.DATA_MATRIX,
             BarcodeFormat.AZTEC
         );
@@ -580,13 +607,16 @@ public class ScreenCaptureService extends Service {
             .build();
     }
 
-    private void showDetectedNotification(String text, String format) {
+    private void showDetectedNotification(String text, String format, String ecc) {
         NotificationManager manager = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
         if (manager == null) return;
 
         Intent openIntent = new Intent(this, MainActivity.class);
         openIntent.putExtra(EXTRA_CAPTURED_DATA, text);
         openIntent.putExtra(EXTRA_CAPTURED_FORMAT, format);
+        if (ecc != null) {
+            openIntent.putExtra(EXTRA_CAPTURED_ECC, ecc);
+        }
         openIntent.addFlags(
             Intent.FLAG_ACTIVITY_NEW_TASK
                 | Intent.FLAG_ACTIVITY_SINGLE_TOP

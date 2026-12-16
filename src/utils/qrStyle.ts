@@ -31,10 +31,28 @@ export type QrCenterStyle =
   | 'diamond'
   | 'plus';
 
+export type QrErrorCorrectionLevel = 'L' | 'M' | 'Q' | 'H';
+
+export function normalizeOptionalQrEcc(raw?: unknown): QrErrorCorrectionLevel | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const upper = raw.trim().toUpperCase();
+  if (upper === 'L' || upper === 'M' || upper === 'Q' || upper === 'H') {
+    return upper;
+  }
+  return undefined;
+}
+
+export function normalizeQrEcc(
+  raw?: unknown,
+  fallback: QrErrorCorrectionLevel = 'M'
+): QrErrorCorrectionLevel {
+  return normalizeOptionalQrEcc(raw) ?? fallback;
+}
+
 export interface QrCustomStyle {
   fgColor?: string;
   bgColor?: string;
-  ecc?: 'L' | 'M' | 'Q' | 'H';
+  ecc?: QrErrorCorrectionLevel;
   margin?: number;
   shapeStyle?: QrShapeStyle;
   transparentBg?: boolean;
@@ -50,7 +68,7 @@ export interface QrCustomStyle {
 export interface ResolvedQrCustomStyle {
   fgColor: string;
   bgColor: string;
-  ecc: 'L' | 'M' | 'Q' | 'H';
+  ecc: QrErrorCorrectionLevel;
   margin: number;
   shapeStyle: QrShapeStyle;
   transparentBg: boolean;
@@ -103,7 +121,7 @@ export function normalizeQrCustomStyle(style?: QrCustomStyle | null): ResolvedQr
   return {
     fgColor,
     bgColor: style?.bgColor || '#ffffff',
-    ecc: style?.ecc || 'M',
+    ecc: normalizeQrEcc(style?.ecc, 'M'),
     margin: typeof style?.margin === 'number' && style.margin >= 0 ? style.margin : 2,
     shapeStyle: style?.shapeStyle || 'square',
     transparentBg: Boolean(style?.transparentBg),

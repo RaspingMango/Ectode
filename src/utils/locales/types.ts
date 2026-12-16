@@ -284,6 +284,7 @@ export interface TranslationSchema {
   templatePhone: string;
   templateEmail: string;
   enterEmailLabel: string;
+  qrFormatSelectLabel: string;
   barcodeFormatSelectLabel: string;
   barcodeValueLabel: string;
   barcodeSampleFill: string;
@@ -299,6 +300,7 @@ export interface TranslationSchema {
   barcodeErrItf: string;
   barcodeErrCodabar: string;
   barcodeErrCode128: string;
+  barcodeErrPdf417Length: string;
   codeTypeSwitchLabel: string;
   codeKindQr: string;
   codeKindBarcode: string;
@@ -350,6 +352,7 @@ export interface TranslationSchema {
   centerColorLabel: string;
   resetCustomStyleBtn: string;
   customStyleActiveBadge: string;
+  resizePreviewHint: string;
   genDefaultTextHello: string;
   genDefaultVcardName: string;
   genAutoTitleText: string;

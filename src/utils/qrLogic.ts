@@ -26,7 +26,8 @@ export type CodeFormat =
   | 'UPC_E'
   | 'CODE_39'
   | 'ITF'
-  | 'CODABAR';
+  | 'CODABAR'
+  | 'PDF_417';
 
 export type QrDataType = 'url' | 'wifi' | 'vcard' | 'ticket' | 'loyalty' | 'barcode' | 'phone' | 'email' | 'text';
 
@@ -62,6 +63,7 @@ export const BARCODE_FORMATS: CodeFormat[] = [
   'CODE_39',
   'ITF',
   'CODABAR',
+  'PDF_417',
 ];
 
 export type DownloadImageFormat = 'png' | 'svg' | 'jpeg';
@@ -85,6 +87,10 @@ export function is1DBarcodeFormat(format?: CodeFormat | null): boolean {
   return Boolean(format && format !== 'QR_CODE');
 }
 
+export function supportsBarcodeValueText(format?: CodeFormat | null): boolean {
+  return Boolean(format && format !== 'QR_CODE' && format !== 'PDF_417');
+}
+
 export function resolveSafeCodeFormat(
   rawContent: string,
   format?: CodeFormat | null
@@ -103,6 +109,7 @@ export function getBarcodeFormatLabel(format?: CodeFormat | null): string {
     case 'CODE_39': return 'Code 39';
     case 'ITF': return 'ITF-14';
     case 'CODABAR': return 'Codabar';
+    case 'PDF_417': return 'PDF417';
     case 'QR_CODE':
     default:
       return 'QR Code';
@@ -151,7 +158,8 @@ export interface BarcodeValidationResult {
     | 'code39Chars'
     | 'itfDigits'
     | 'codabarChars'
-    | 'code128Ascii';
+    | 'code128Ascii'
+    | 'pdf417Length';
   normalizedValue: string;
 }
 
@@ -224,6 +232,13 @@ export function validateBarcodePayload(value: string, format: CodeFormat): Barco
       }
       return { valid: true, normalizedValue: trimmed };
     }
+    case 'PDF_417': {
+      const byteLength = new TextEncoder().encode(trimmed).length;
+      if (byteLength > 1000) {
+        return { valid: false, errorKey: 'pdf417Length', normalizedValue: trimmed };
+      }
+      return { valid: true, normalizedValue: trimmed };
+    }
     case 'CODE_128':
     default: {
       // Standard printable ASCII (0x20-0x7E)
@@ -244,6 +259,7 @@ export function getSampleBarcodeValue(format: CodeFormat): string {
     case 'CODE_39': return 'ECTODE-2026';
     case 'ITF': return '123456789012';
     case 'CODABAR': return 'A40156B';
+    case 'PDF_417': return 'ECTODE-PDF417-2026';
     case 'CODE_128':
     default:
       return 'ECTODE-8849201';

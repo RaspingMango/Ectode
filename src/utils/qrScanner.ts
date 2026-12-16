@@ -1,25 +1,31 @@
 import jsQR from 'jsqr';
 import * as ZXingNS from '@zxing/library';
-import type { BarcodeFormat as ZXingBarcodeFormat } from '@zxing/library';
+import type { BarcodeFormat as ZXingBarcodeFormat, Result as ZXingResult } from '@zxing/library';
 import type { CodeFormat } from './qrLogic';
+import { normalizeOptionalQrEcc, type QrErrorCorrectionLevel } from './qrStyle';
 
 export const ZXing: typeof ZXingNS =
   (ZXingNS as unknown as { BarcodeFormat?: unknown; default?: typeof ZXingNS }).BarcodeFormat
     ? ZXingNS
     : ((ZXingNS as unknown as { default: typeof ZXingNS }).default ?? ZXingNS);
 
+export interface ScanLocation {
+  topLeftCorner: { x: number; y: number };
+  topRightCorner: { x: number; y: number };
+  bottomRightCorner: { x: number; y: number };
+  bottomLeftCorner: { x: number; y: number };
+}
+
 export interface ScanResult {
   data: string;
   format: CodeFormat;
-  location?: {
-    topLeftCorner: { x: number; y: number };
-    topRightCorner: { x: number; y: number };
-    bottomRightCorner: { x: number; y: number };
-    bottomLeftCorner: { x: number; y: number };
-  };
+  ecc?: QrErrorCorrectionLevel;
+  location?: ScanLocation;
 }
 
 let cachedReader: ZXingNS.MultiFormatReader | null = null;
+let cachedQrReader: ZXingNS.QRCodeReader | null = null;
+let cachedQrHints: Map<ZXingNS.DecodeHintType, unknown> | null = null;
 
 function getZxingReader(): ZXingNS.MultiFormatReader {
   if (cachedReader) return cachedReader;
@@ -35,11 +41,27 @@ function getZxingReader(): ZXingNS.MultiFormatReader {
     ZXing.BarcodeFormat.CODE_39,
     ZXing.BarcodeFormat.ITF,
     ZXing.BarcodeFormat.CODABAR,
+    ZXing.BarcodeFormat.PDF_417,
   ]);
   hints.set(ZXing.DecodeHintType.TRY_HARDER, true);
   reader.setHints(hints);
   cachedReader = reader;
   return reader;
+}
+
+function getZxingQrReader(): {
+  reader: ZXingNS.QRCodeReader;
+  hints: Map<ZXingNS.DecodeHintType, unknown>;
+} {
+  if (!cachedQrReader) {
+    cachedQrReader = new ZXing.QRCodeReader();
+  }
+  if (!cachedQrHints) {
+    cachedQrHints = new Map<ZXingNS.DecodeHintType, unknown>([
+      [ZXing.DecodeHintType.TRY_HARDER, true],
+    ]);
+  }
+  return { reader: cachedQrReader, hints: cachedQrHints };
 }
 
 export function mapZxingFormatToCodeFormat(zxingFormat: ZXingBarcodeFormat): CodeFormat {
@@ -60,10 +82,81 @@ export function mapZxingFormatToCodeFormat(zxingFormat: ZXingBarcodeFormat): Cod
       return 'ITF';
     case ZXing.BarcodeFormat.CODABAR:
       return 'CODABAR';
+    case ZXing.BarcodeFormat.PDF_417:
+      return 'PDF_417';
     case ZXing.BarcodeFormat.QR_CODE:
     default:
       return 'QR_CODE';
   }
+}
+
+const WIN1252_REVERSE_BYTE: Record<number, number> = {
+  0x20ac: 0x80,
+  0x201a: 0x82,
+  0x0192: 0x83,
+  0x201e: 0x84,
+  0x2026: 0x85,
+  0x2020: 0x86,
+  0x2021: 0x87,
+  0x02c6: 0x88,
+  0x2030: 0x89,
+  0x0160: 0x8a,
+  0x2039: 0x8b,
+  0x0152: 0x8c,
+  0x017d: 0x8e,
+  0x2018: 0x91,
+  0x2019: 0x92,
+  0x201c: 0x93,
+  0x201d: 0x94,
+  0x2022: 0x95,
+  0x2013: 0x96,
+  0x2014: 0x97,
+  0x02dc: 0x98,
+  0x2122: 0x99,
+  0x0161: 0x9a,
+  0x203a: 0x9b,
+  0x0153: 0x9c,
+  0x017e: 0x9e,
+  0x0178: 0x9f,
+};
+
+export function decodePdf417Text(raw: string): string {
+  if (!raw) return raw;
+  let hasHighByte = false;
+  const bytes = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i += 1) {
+    const code = raw.charCodeAt(i);
+    if (code <= 0xff) {
+      if (code >= 0x80) {
+        hasHighByte = true;
+      }
+      bytes[i] = code;
+      continue;
+    }
+    const win1252Byte = WIN1252_REVERSE_BYTE[code];
+    if (win1252Byte !== undefined) {
+      hasHighByte = true;
+      bytes[i] = win1252Byte;
+      continue;
+    }
+    return raw;
+  }
+  if (!hasHighByte) {
+    return raw;
+  }
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  } catch {
+    return raw;
+  }
+}
+
+export function extractQrEccFromZxingResult(result: ZXingResult | null | undefined): QrErrorCorrectionLevel | undefined {
+  if (!result) return undefined;
+  const metadata = result.getResultMetadata?.();
+  if (!metadata || typeof metadata.get !== 'function') return undefined;
+  const rawEcc = metadata.get(ZXing.ResultMetadataType.ERROR_CORRECTION_LEVEL);
+  return normalizeOptionalQrEcc(typeof rawEcc === 'string' ? rawEcc : rawEcc != null ? String(rawEcc) : undefined);
 }
 
 /**
@@ -91,35 +184,134 @@ export function rgbaToLuminance(
   return luminances;
 }
 
+function cropLuminance(
+  luminances: Uint8ClampedArray,
+  srcWidth: number,
+  srcHeight: number,
+  location: ScanLocation
+): { luminances: Uint8ClampedArray; width: number; height: number } | null {
+  const xs = [
+    location.topLeftCorner.x,
+    location.topRightCorner.x,
+    location.bottomRightCorner.x,
+    location.bottomLeftCorner.x,
+  ];
+  const ys = [
+    location.topLeftCorner.y,
+    location.topRightCorner.y,
+    location.bottomRightCorner.y,
+    location.bottomLeftCorner.y,
+  ];
+
+  const minX = Math.min(...xs);
+  const maxX = Math.max(...xs);
+  const minY = Math.min(...ys);
+  const maxY = Math.max(...ys);
+
+  const boxW = maxX - minX;
+  const boxH = maxY - minY;
+  if (!Number.isFinite(boxW) || !Number.isFinite(boxH) || boxW <= 8 || boxH <= 8) {
+    return null;
+  }
+
+  const pad = Math.max(12, Math.round(Math.max(boxW, boxH) * 0.25));
+  const x0 = Math.max(0, Math.floor(minX) - pad);
+  const y0 = Math.max(0, Math.floor(minY) - pad);
+  const x1 = Math.min(srcWidth, Math.ceil(maxX) + pad);
+  const y1 = Math.min(srcHeight, Math.ceil(maxY) + pad);
+
+  const width = x1 - x0;
+  const height = y1 - y0;
+  if (width <= 0 || height <= 0 || (x0 === 0 && y0 === 0 && width === srcWidth && height === srcHeight)) {
+    return null;
+  }
+
+  const out = new Uint8ClampedArray(width * height);
+  for (let row = 0; row < height; row++) {
+    const srcOffset = (y0 + row) * srcWidth + x0;
+    out.set(luminances.subarray(srcOffset, srcOffset + width), row * width);
+  }
+  return { luminances: out, width, height };
+}
+
+function decodeQrWithZxingLuminance(
+  luminances: Uint8ClampedArray,
+  width: number,
+  height: number
+): ZXingResult | null {
+  const { reader, hints } = getZxingQrReader();
+  const source = new ZXing.RGBLuminanceSource(luminances, width, height);
+
+  const attempts: ZXingNS.LuminanceSource[] = [source, source.invert()];
+  for (const lumSource of attempts) {
+    for (const Binarizer of [ZXing.HybridBinarizer, ZXing.GlobalHistogramBinarizer]) {
+      try {
+        const bitmap = new ZXing.BinaryBitmap(new Binarizer(lumSource));
+        const res = reader.decode(bitmap, hints);
+        if (res && res.getText()) {
+          return res;
+        }
+      } catch {
+        // Continue trying next binarizer or inverted contrast
+      } finally {
+        reader.reset();
+      }
+    }
+  }
+
+  return null;
+}
+
+export function extractQrEccFromImageData(
+  imageData: ImageData,
+  location?: ScanLocation
+): QrErrorCorrectionLevel | undefined {
+  const luminances = rgbaToLuminance(imageData.data, imageData.width, imageData.height);
+
+  if (location) {
+    const cropped = cropLuminance(luminances, imageData.width, imageData.height, location);
+    if (cropped) {
+      const croppedRes = decodeQrWithZxingLuminance(cropped.luminances, cropped.width, cropped.height);
+      const croppedEcc = extractQrEccFromZxingResult(croppedRes);
+      if (croppedEcc) return croppedEcc;
+    }
+  }
+
+  const fullRes = decodeQrWithZxingLuminance(luminances, imageData.width, imageData.height);
+  return extractQrEccFromZxingResult(fullRes);
+}
+
 /**
- * Scan RGBA ImageData using ZXing MultiFormatReader (1D barcodes + QR fallback)
+ * Scan RGBA ImageData using ZXing MultiFormatReader (1D barcodes)
  */
 export function scanBarcodeWithZxing(imageData: ImageData): ScanResult | null {
   try {
     const reader = getZxingReader();
     const luminances = rgbaToLuminance(imageData.data, imageData.width, imageData.height);
     const source = new ZXing.RGBLuminanceSource(luminances, imageData.width, imageData.height);
-    const bitmap = new ZXing.BinaryBitmap(new ZXing.HybridBinarizer(source));
-    try {
-      const result = reader.decodeWithState(bitmap);
-      if (result && result.getText()) {
-        return {
-          data: result.getText(),
-          format: mapZxingFormatToCodeFormat(result.getBarcodeFormat()),
-        };
-      }
-    } catch {
-      // Try inverted contrast below
-    }
 
-    // Try inverted contrast (light bars on dark background)
-    const invertedBitmap = new ZXing.BinaryBitmap(new ZXing.HybridBinarizer(source.invert()));
-    const invertedResult = reader.decodeWithState(invertedBitmap);
-    if (invertedResult && invertedResult.getText()) {
-      return {
-        data: invertedResult.getText(),
-        format: mapZxingFormatToCodeFormat(invertedResult.getBarcodeFormat()),
-      };
+    const sources: ZXingNS.LuminanceSource[] = [source, source.invert()];
+    for (const lumSource of sources) {
+      for (const Binarizer of [ZXing.HybridBinarizer, ZXing.GlobalHistogramBinarizer]) {
+        try {
+          const bitmap = new ZXing.BinaryBitmap(new Binarizer(lumSource));
+          const result = reader.decodeWithState(bitmap);
+          if (result && result.getText()) {
+            const format = mapZxingFormatToCodeFormat(result.getBarcodeFormat());
+            const rawText = result.getText();
+            const data = format === 'PDF_417' ? decodePdf417Text(rawText) : rawText;
+            return {
+              data,
+              format,
+              ...(format === 'QR_CODE' ? { ecc: extractQrEccFromZxingResult(result) } : {}),
+            };
+          }
+        } catch {
+          // Continue trying next binarizer or inverted contrast
+        } finally {
+          reader.reset();
+        }
+      }
     }
 
     return null;
@@ -129,7 +321,7 @@ export function scanBarcodeWithZxing(imageData: ImageData): ScanResult | null {
 }
 
 /**
- * Scan raw ImageData for QR codes (via jsQR fast path) and 1D barcodes (via ZXing)
+ * Scan raw ImageData for QR codes (via jsQR fast path + ZXing ECC/fallback) and 1D barcodes (via ZXing)
  */
 export function scanImageData(imageData: ImageData): ScanResult | null {
   try {
@@ -137,9 +329,11 @@ export function scanImageData(imageData: ImageData): ScanResult | null {
       inversionAttempts: 'attemptBoth',
     });
     if (code && code.data) {
+      const ecc = extractQrEccFromImageData(imageData, code.location);
       return {
         data: code.data,
         format: 'QR_CODE',
+        ...(ecc ? { ecc } : {}),
         location: code.location,
       };
     }
@@ -147,7 +341,22 @@ export function scanImageData(imageData: ImageData): ScanResult | null {
     console.error('jsQR scanning error:', err);
   }
 
-  return scanBarcodeWithZxing(imageData);
+  const barcodeResult = scanBarcodeWithZxing(imageData);
+  if (barcodeResult) return barcodeResult;
+
+  // Fallback to ZXing QRCodeReader in case jsQR missed a dense or inverted QR code
+  const luminances = rgbaToLuminance(imageData.data, imageData.width, imageData.height);
+  const qrRes = decodeQrWithZxingLuminance(luminances, imageData.width, imageData.height);
+  if (qrRes && qrRes.getText()) {
+    const ecc = extractQrEccFromZxingResult(qrRes);
+    return {
+      data: qrRes.getText(),
+      format: 'QR_CODE',
+      ...(ecc ? { ecc } : {}),
+    };
+  }
+
+  return null;
 }
 
 /**

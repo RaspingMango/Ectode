@@ -16,11 +16,13 @@ import {
 } from 'lucide-react';
 import { scanImageData, scanImageFile } from '../utils/qrScanner';
 import type { CodeFormat } from '../utils/qrLogic';
+import type { QrErrorCorrectionLevel } from '../utils/qrStyle';
 import { playScanSuccessSound, playTapSound, triggerHaptic } from '../utils/audio';
 import { readClipboardImageFromDevice } from '../utils/nativeFiles';
 import {
   isNativeScreenCapturePlatform,
   mapNativeCodeFormat,
+  mapNativeErrorCorrectionLevel,
   startNativeScreenCapture,
   stopNativeScreenCapture,
   getNativeScreenCaptureStatus,
@@ -47,7 +49,12 @@ import {
 } from '../utils/quickActions';
 
 interface ScannerViewProps {
-  onQrDetected: (rawText: string, source: 'camera' | 'screen' | 'file', codeFormat?: CodeFormat) => void;
+  onQrDetected: (
+    rawText: string,
+    source: 'camera' | 'screen' | 'file',
+    codeFormat?: CodeFormat,
+    ecc?: QrErrorCorrectionLevel
+  ) => void;
   lang?: Language;
   theme?: ThemeMode;
   demoMode?: boolean;
@@ -168,7 +175,7 @@ export function ScannerView({
           playScanSuccessSound();
           triggerHaptic([40, 30, 80]);
           stopCurrentStream();
-          onQrDetected(result.data, mode === 'screen' ? 'screen' : 'camera', result.format);
+          onQrDetected(result.data, mode === 'screen' ? 'screen' : 'camera', result.format, result.ecc);
           return;
         }
       }
@@ -431,7 +438,12 @@ export function ScannerView({
         setHasTorch(false);
         playScanSuccessSound();
         triggerHaptic([40, 30, 80]);
-        onQrDetected(event.data, 'camera', mapNativeCodeFormat(event.format));
+        onQrDetected(
+          event.data,
+          'camera',
+          mapNativeCodeFormat(event.format),
+          mapNativeErrorCorrectionLevel(event.errorCorrectionLevel)
+        );
       });
       if (codeHandle) handles.push(codeHandle);
 
@@ -635,7 +647,7 @@ export function ScannerView({
       if (result && result.data) {
         playScanSuccessSound();
         triggerHaptic([40, 30, 80]);
-        onQrDetected(result.data, 'file', result.format);
+        onQrDetected(result.data, 'file', result.format, result.ecc);
       } else {
         setErrorMsg(t.noCodeDetectedInImage);
       }

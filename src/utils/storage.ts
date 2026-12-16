@@ -18,6 +18,9 @@ const STORAGE_DOWNLOAD_FORMAT_KEY = 'ectode_download_format_v1';
 export const STORAGE_SOUND_ENABLED_KEY = 'ectode_sound_enabled_v1';
 export const STORAGE_HAPTIC_ENABLED_KEY = 'ectode_haptic_enabled_v1';
 export const STORAGE_SHOW_WARNINGS_KEY = 'ectode_show_warnings_v1';
+export const STORAGE_PREVIEW_PANEL_HEIGHT_KEY = 'ectode_preview_panel_height_v1';
+export const PREVIEW_PANEL_MIN_HEIGHT = 380;
+export const PREVIEW_PANEL_MAX_HEIGHT = 1280;
 
 export const SEED_ITEMS: StoredQrItem[] = [
   {
@@ -188,6 +191,7 @@ export function saveDownloadFormat(format: DownloadImageFormat): void {
 export interface KeyValueStorageLike {
   getItem(key: string): string | null;
   setItem(key: string, value: string): void;
+  removeItem?(key: string): void;
 }
 
 export function parseBooleanSetting(raw: string | null, defaultValue: boolean): boolean {
@@ -272,4 +276,64 @@ export function shouldPromptLeaveWarning(params: {
 
 export function shouldPromptDeleteWarning(showWarnings: boolean): boolean {
   return Boolean(showWarnings);
+}
+
+export function clampPreviewPanelHeight(
+  height: number,
+  minHeight = PREVIEW_PANEL_MIN_HEIGHT,
+  maxHeight = PREVIEW_PANEL_MAX_HEIGHT
+): number {
+  if (!Number.isFinite(height)) return minHeight;
+  return Math.round(Math.min(maxHeight, Math.max(minHeight, height)));
+}
+
+export function computeResizedPreviewHeight(params: {
+  startHeight: number;
+  deltaY: number;
+  minHeight?: number;
+  maxHeight?: number;
+}): number {
+  const minHeight = params.minHeight ?? PREVIEW_PANEL_MIN_HEIGHT;
+  const maxHeight = params.maxHeight ?? PREVIEW_PANEL_MAX_HEIGHT;
+  const safeStart = Number.isFinite(params.startHeight) ? params.startHeight : minHeight;
+  const safeDelta = Number.isFinite(params.deltaY) ? params.deltaY : 0;
+  return clampPreviewPanelHeight(safeStart + safeDelta, minHeight, maxHeight);
+}
+
+export function parsePreviewPanelHeight(raw: string | null): number | null {
+  if (!raw || raw.trim() === '') return null;
+  const parsed = Number(raw);
+  if (!Number.isFinite(parsed) || parsed <= 0) return null;
+  return clampPreviewPanelHeight(parsed);
+}
+
+export function loadPreviewPanelHeight(storage?: KeyValueStorageLike): number | null {
+  try {
+    const store = resolveDefaultStorage(storage);
+    if (!store) return null;
+    return parsePreviewPanelHeight(store.getItem(STORAGE_PREVIEW_PANEL_HEIGHT_KEY));
+  } catch {
+    return null;
+  }
+}
+
+export function savePreviewPanelHeight(
+  height: number | null,
+  storage?: KeyValueStorageLike
+): void {
+  try {
+    const store = resolveDefaultStorage(storage);
+    if (!store) return;
+    if (height === null) {
+      if (typeof store.removeItem === 'function') {
+        store.removeItem(STORAGE_PREVIEW_PANEL_HEIGHT_KEY);
+      } else {
+        store.setItem(STORAGE_PREVIEW_PANEL_HEIGHT_KEY, '');
+      }
+      return;
+    }
+    store.setItem(STORAGE_PREVIEW_PANEL_HEIGHT_KEY, String(clampPreviewPanelHeight(height)));
+  } catch (e) {
+    console.error('Failed to save preview panel height to localStorage:', e);
+  }
 }

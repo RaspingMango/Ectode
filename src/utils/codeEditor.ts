@@ -1,4 +1,5 @@
 import {
+  BARCODE_FORMATS,
   CodeFormat,
   StoredQrItem,
   is1DBarcodeFormat,
@@ -23,6 +24,23 @@ export type GeneratorTemplate =
   | 'vcard'
   | 'phone'
   | 'email';
+
+export type QrFormatTemplate = Exclude<GeneratorTemplate, 'barcode'>;
+
+export const QR_FORMAT_TEMPLATES: readonly QrFormatTemplate[] = [
+  'text',
+  'url',
+  'wifi',
+  'ticket',
+  'loyalty',
+  'vcard',
+  'phone',
+  'email',
+];
+
+export function getOrderedCodeStandards(): CodeFormat[] {
+  return ['QR_CODE', ...BARCODE_FORMATS];
+}
 
 export interface CodeEditorDraft {
   existingId?: string;

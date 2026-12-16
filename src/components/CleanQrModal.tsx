@@ -39,6 +39,7 @@ import {
   suggestFolderForType,
 } from '../utils/qrLogic';
 import { generateQrDataUrl, downloadQr, copyQrToClipboard, QrRenderOptions } from '../utils/qrRenderer';
+import { normalizeQrEcc, type QrErrorCorrectionLevel } from '../utils/qrStyle';
 import { TurnstileModal } from './TurnstileModal';
 import { playTapSound, triggerHaptic } from '../utils/audio';
 import { isTurnstileSupportedPlatform } from '../utils/brightness';
@@ -82,6 +83,7 @@ interface CleanQrModalProps {
   onClose: () => void;
   rawContent: string;
   codeFormat?: CodeFormat;
+  detectedEcc?: QrErrorCorrectionLevel;
   existingItem?: StoredQrItem | null;
   source?: 'camera' | 'screen' | 'file' | 'generated';
   folders: Folder[];
@@ -98,6 +100,7 @@ export function CleanQrModal({
   onClose,
   rawContent,
   codeFormat = 'QR_CODE',
+  detectedEcc,
   existingItem,
   source = 'camera',
   folders,
@@ -122,7 +125,7 @@ export function CleanQrModal({
   const itemStyle = existingItem?.style;
   const fgColor = itemStyle?.fgColor || '#000000';
   const bgColor = itemStyle?.bgColor || '#ffffff';
-  const ecc: 'L' | 'M' | 'Q' | 'H' = itemStyle?.ecc || 'M';
+  const ecc: QrErrorCorrectionLevel = normalizeQrEcc(itemStyle?.ecc ?? detectedEcc, 'M');
   const transparentBg = Boolean(itemStyle?.transparentBg);
 
   // Form State
@@ -1110,6 +1113,7 @@ export function CleanQrModal({
           title={title || parsed.displayTitle}
           rawContent={rawContent}
           codeFormat={safeFormat}
+          ecc={ecc}
           folderName={currentFolderName}
           lang={lang}
         />

@@ -44,6 +44,7 @@ import com.google.zxing.MultiFormatReader;
 import com.google.zxing.PlanarYUVLuminanceSource;
 import com.google.zxing.ReaderException;
 import com.google.zxing.Result;
+import com.google.zxing.ResultMetadataType;
 import com.google.zxing.common.GlobalHistogramBinarizer;
 import com.google.zxing.common.HybridBinarizer;
 
@@ -51,6 +52,7 @@ import java.nio.ByteBuffer;
 import java.util.Arrays;
 import java.util.EnumMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -625,12 +627,16 @@ public class NativeCameraPlugin extends Plugin {
                 final String format = decoded.getBarcodeFormat() != null
                     ? decoded.getBarcodeFormat().name()
                     : "QR_CODE";
+                final String ecc = extractErrorCorrectionLevel(decoded);
 
                 mainHandler.post(() -> {
                     stopCameraInternal("detected", false);
                     JSObject payload = new JSObject();
                     payload.put("data", text);
                     payload.put("format", format);
+                    if (ecc != null) {
+                        payload.put("errorCorrectionLevel", ecc);
+                    }
                     payload.put("timestamp", System.currentTimeMillis());
                     notifyListeners("codeDetected", payload);
                 });
@@ -745,6 +751,7 @@ public class NativeCameraPlugin extends Plugin {
             BarcodeFormat.CODE_39,
             BarcodeFormat.ITF,
             BarcodeFormat.CODABAR,
+            BarcodeFormat.PDF_417,
             BarcodeFormat.DATA_MATRIX,
             BarcodeFormat.AZTEC
         );
@@ -752,6 +759,25 @@ public class NativeCameraPlugin extends Plugin {
         hints.put(DecodeHintType.TRY_HARDER, Boolean.TRUE);
         reader.setHints(hints);
         zxingReader = reader;
+    }
+
+    private static String extractErrorCorrectionLevel(Result result) {
+        if (result == null || result.getBarcodeFormat() != BarcodeFormat.QR_CODE) {
+            return null;
+        }
+        Map<ResultMetadataType, Object> metadata = result.getResultMetadata();
+        if (metadata == null) {
+            return null;
+        }
+        Object raw = metadata.get(ResultMetadataType.ERROR_CORRECTION_LEVEL);
+        if (raw == null) {
+            return null;
+        }
+        String level = raw.toString().trim().toUpperCase(Locale.US);
+        if ("L".equals(level) || "M".equals(level) || "Q".equals(level) || "H".equals(level)) {
+            return level;
+        }
+        return null;
     }
 
     private static int parseColorOrDefault(String hexColor, int fallback) {

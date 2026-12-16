@@ -26,6 +26,7 @@ export interface NativeCameraStartResult {
 export interface NativeCameraDetectionEvent {
   data: string;
   format?: string;
+  errorCorrectionLevel?: string;
   timestamp?: number;
 }
 
