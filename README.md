@@ -1,6 +1,6 @@
 # Ectode
 
-**Ectode** is a mobile and web utility for scanning QR codes and barcodes (from the camera, screen, or image files), reconstructing them in crisp clean quality, generating custom codes, and organizing them into folders.
+**Ectode** (`v1.6.0`) is an offline-first mobile and web utility (Android + PWA) for scanning QR codes and barcodes (from the camera, screen, or images), reconstructing them in crisp clean quality, generating and styling custom codes, and organizing them into folders.
 
 ---
 
@@ -9,36 +9,43 @@
 ### Scanning & Recognition
 - **Real-time camera scanning** — native Android CameraX scanning with flashlight/torch control or browser camera support.
 - **Screen capture scanning** — recognize codes directly from your device screen (via `MediaProjection` on Android or `getDisplayMedia` in the browser).
-- **File import** — load images from your gallery or device storage.
+- **Image import** — scan from files, screenshots, clipboard paste, or drag-and-drop.
 - **Supported formats**:
-  - 2D: **QR Code**
+  - 2D: **QR Code** (with original ECC level `L / M / Q / H` detection & preservation), **PDF417** (with UTF-8 & multi-line support)
   - 1D: **Code 128**, **EAN-13**, **EAN-8**, **UPC-A**, **UPC-E**, **Code 39**, **ITF-14**, **Codabar**
-- **Smart content parsing** — automatic detection of URLs, Wi-Fi networks, contacts (vCard), phone numbers, e-mails, tickets, loyalty cards, and plain text.
+- **Smart content parsing** — automatic detection of URLs, Wi-Fi networks, contacts (vCard/MeCard), phone numbers, e-mails, tickets, loyalty cards, and plain text.
 
 ### Clean Reconstruction & Generation
-- **High-clarity output** — restores even wrinkled or blurry scanned codes into clean vector/raster graphics.
-- **Code generator** — create QR codes (text, URL, Wi-Fi with encryption selection, vCard contacts) and standard 1D barcodes.
-- **Appearance customization** — customize foreground and background colors via an RGB palette, error correction level (`L`, `M`, `Q`, `H`), and quiet-zone margins.
-- **Flexible export** — save and share in **PNG**, **SVG**, and **JPEG** formats (tap to download in your default format, or long-press to choose `PNG / SVG / JPEG`).
+- **High-clarity output** — restores blurry or wrinkled scanned codes into crisp vector/raster graphics while preserving detected QR error correction levels.
+- **Code generator**:
+  - Unified code-standard bar starting with **QR Code** (with format templates for **Text**, **URL**, **Wi-Fi**, **Ticket**, **Loyalty Card**, **vCard Contact**, **Phone**, and **Email**), followed by **Code 128**, **EAN-13**, **EAN-8**, **UPC-A**, **UPC-E**, **Code 39**, **ITF-14**, **Codabar**, and **PDF417**.
+- **Appearance customization**:
+  - Built-in color presets and custom RGB palette (with per-channel sliders and color swap),
+  - **8 QR module shapes**, **8 corner border styles**, and **8 corner center styles** with independent corner colors,
+  - Linear **gradient fill**, **transparent background** (PNG/SVG), **hide barcode text** toggle for 1D barcodes, error correction level (`L`, `M`, `Q`, `H`), and quiet-zone margins.
+- **Adaptive workspace** — sticky preview panel with independently scrollable style controls, desktop drag-to-resize preview height (saved across sessions), and an optional unsaved-changes guard.
+- **Flexible export** — save, copy, and share in **PNG**, **SVG**, and **JPEG** formats (tap to download in your default format, or long-press/click the badge to switch between `PNG / SVG / JPEG`).
 
-### Organization & Quick Access
+### Organization, Offline & Quick Access
 - **Folder library** — organize saved codes into default and custom folders with configurable icons, colors, and drag-and-drop folder reordering.
-- **Search, sorting & favorites** — quick access to passes, tickets, and loyalty cards.
-- **Turnstile / Pass presentation mode** — fullscreen code display with automatic screen brightness boost for reliable optical scanner reading.
+- **Search, sorting & favorites** — quick filtering and sorting for passes, tickets, and loyalty cards.
+- **JSON Backup & Restore** — export and import your full saved code library and folder structure.
+- **Progressive Web App (PWA)** — offline caching via service worker (`vite-plugin-pwa`), install prompt support, and offline indicator; all core features work completely offline.
+- **Turnstile / Pass presentation mode (Android)** — fullscreen display with automatic screen brightness boost for reliable optical scanner reading.
 - **Open links in supported apps (Android)** — open scanned links either in your browser or directly in a supported installed application.
-- **Quick Settings Tiles** — pin quick-launch tiles for camera scanning or screen capture directly to the Android Quick Settings panel.
+- **Quick Settings Tiles (Android)** — pin quick-launch tiles for camera scanning or screen capture directly to the Android Quick Settings panel.
 
 ### Personalization
 - **Dark (AMOLED) & Light themes** with adaptive system bars.
-- **Multi-language UI**: English, Russian, French, German, Spanish, and Portuguese (`EN`, `RU`, plus AI-translated `FR`, `DE`, `ES`, `PT`).
-- **Sound & haptic feedback**: independent sound and vibration toggles that persist across restarts.
+- **Multi-language UI (10 languages)**: English (`EN`) and Russian (`RU`), plus AI-translated French (`FR`), German (`DE`), Spanish (`ES`), Portuguese (`PT`), Italian (`IT`), Simplified Chinese (`ZH`), Korean (`KO`), and Japanese (`JA`), with automatic device locale detection.
+- **Sound & haptic feedback**: independent sound toggle and native vibration toggle (shown on native platforms) that persist across restarts.
 
 ---
 
 ## Tech Stack
 
-- **Frontend:** React 19, TypeScript, Vite 8, Tailwind CSS 4, Motion, Lucide Icons
-- **QR & Barcode Engine:** `qrcode`, `jsqr`, `jsbarcode`, `@zxing/library`, Google ZXing (`com.google.zxing:core`)
+- **Frontend:** React 19, TypeScript, Vite 8, `vite-plugin-pwa`, Tailwind CSS 4, Motion, Lucide Icons
+- **QR & Barcode Engine:** `qrcode`, `jsqr`, `jsbarcode`, `bwip-js` (PDF417), `@zxing/library`, Google ZXing (`com.google.zxing:core`)
 - **Mobile Runtime:** Capacitor 8 (Android), CameraX 1.4.2
 - **Native Android Plugins:**
   - `NativeCameraPlugin` — CameraX preview, decoding, and torch toggle
@@ -55,7 +62,7 @@
 ### Prerequisites
 - **Node.js** `22+`
 - **npm**
-- For Android builds: **JDK 21** and **Android SDK** (`minSdk 24` / `targetSdk 36`)
+- For Android builds: **JDK 21** and **Android SDK** (`minSdk 24` / `compileSdk 36` / `targetSdk 36`)
 
 ### Install & Run Web App
 
@@ -71,11 +78,12 @@ The development server will be available at `http://localhost:3000`.
 | Command | Description |
 | :--- | :--- |
 | `npm run dev` | Start the Vite dev server (port `3000`) |
-| `npm run build` | Build the production web bundle into `dist/` |
+| `npm run build` | Build the production web/PWA bundle into `dist/` |
 | `npm run preview` | Preview the built `dist/` bundle locally |
 | `npm run lint` | Run TypeScript type checking (`tsc --noEmit`) |
 | `npm test` | Run unit tests (`src/utils/qrLogic.test.ts`) |
 | `npm run android:prepare` | Build web assets, configure `AndroidManifest.xml`, and sync Capacitor |
+| `npm run android:sync` | Build web assets, update `AndroidManifest.xml`, and sync existing Android project |
 | `npm run android:apk` | Build a Debug APK |
 | `npm run android:apk:release` | Build a Release APK |
 | `npm run android:aab` | Build a Release Android App Bundle (`.aab`) |
@@ -83,10 +91,10 @@ The development server will be available at `http://localhost:3000`.
 
 ---
 
-## Android Build & CI/CD (GitHub Actions)
+## Build & CI/CD (GitHub Actions)
 
-The repository includes [`.github/workflows/android-apk.yml`](./.github/workflows/android-apk.yml), which runs on pushes to `main` / `master` or manual `workflow_dispatch`:
-
+### Android APK & AAB ([`.github/workflows/android-apk.yml`](./.github/workflows/android-apk.yml))
+Runs on pushes to `main` / `master` or manual `workflow_dispatch`:
 1. Runs `npm run lint` and `npm test`.
 2. Builds web assets and prepares the Capacitor Android project (`npm run android:prepare`).
 3. Builds signed **Release APK** and **AAB** files when signing secrets are configured, or falls back to a **Debug APK** otherwise.
@@ -98,21 +106,30 @@ To enable release signing, configure the following repository secrets in GitHub 
 - `ANDROID_KEY_ALIAS` — signing key alias
 - `ANDROID_KEY_PASSWORD` — signing key password
 
+### Web / PWA Deployment ([`.github/workflows/pages.yml`](./.github/workflows/pages.yml))
+Runs on pushes to `main` / `master` or manual `workflow_dispatch`:
+1. Runs `npm run lint` and `npm test`.
+2. Builds the static PWA bundle with `VITE_BASE_PATH` configured for GitHub Pages.
+3. Deploys the built site from `dist/` to GitHub Pages.
+
 ---
 
 ## Project Structure
 
 ```text
-├── .github/workflows/       # CI/CD pipeline for APK / AAB builds and GitHub Releases
+├── .github/workflows/       # CI/CD pipelines for Android releases and GitHub Pages PWA deployment
 ├── android/                 # Native Capacitor Android project and custom Java plugins
-├── public/                  # Public static assets (app icon, etc.)
+├── public/                  # Public static assets (app icons, PWA icons, brand graphics)
 ├── scripts/                 # Scripts for Android platform & manifest setup
 ├── src/
 │   ├── components/          # UI components (scanner, gallery, generator, settings, modals)
-│   ├── utils/               # Parsing/generation logic, rendering, storage, bridges, tests
+│   ├── utils/
+│   │   ├── locales/         # Localization dictionaries for all 10 supported languages
+│   │   └── *.ts             # Parsing, PDF417/QR/1D rendering, styling, PWA, bridges, and tests
 │   ├── App.tsx              # Root component and navigation
 │   └── main.tsx             # React entry point
 ├── capacitor.config.ts      # Capacitor configuration (appId: com.raspingmango.ectode)
+├── vite.config.ts           # Vite & PWA (Workbox) build configuration
 └── package.json             # Dependencies and build scripts
 ```
 
