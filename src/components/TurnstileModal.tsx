@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { X, SunMedium, Smartphone, Sparkles } from 'lucide-react';
-import { CodeFormat, getBarcodeFormatLabel, is1DBarcodeFormat, resolveSafeCodeFormat } from '../utils/qrLogic';
+import { CodeFormat, getBarcodeFormatLabel, is1DBarcodeFormat, isSquareCodeFormat, resolveSafeCodeFormat } from '../utils/qrLogic';
 import { generateQrDataUrl } from '../utils/qrRenderer';
 import { normalizeQrEcc, type QrErrorCorrectionLevel } from '../utils/qrStyle';
 import { enableMaxTurnstileBrightness, restoreTurnstileBrightness } from '../utils/brightness';
@@ -32,6 +32,7 @@ export function TurnstileModal({
   const safeFormat = resolveSafeCodeFormat(rawContent || '', codeFormat);
   const resolvedEcc = normalizeQrEcc(ecc, 'H');
   const isBarcode = is1DBarcodeFormat(safeFormat);
+  const isWideCode = !isSquareCodeFormat(safeFormat);
 
   useEffect(() => {
     if (!isOpen || !rawContent) return;
@@ -97,7 +98,7 @@ export function TurnstileModal({
       </div>
 
       {/* Main Code Display Section */}
-      <div className={`flex-1 flex flex-col items-center justify-center w-full my-auto ${isBarcode ? 'max-w-md' : 'max-w-sm'}`}>
+      <div className={`flex-1 flex flex-col items-center justify-center w-full my-auto ${isWideCode ? 'max-w-md' : 'max-w-sm'}`}>
         <div className="flex items-center gap-2 mb-1.5 flex-wrap justify-center">
           {folderName && (
             <span className="text-xs uppercase tracking-wider font-bold text-slate-600 px-3 py-1 rounded-full bg-slate-100">
@@ -116,20 +117,20 @@ export function TurnstileModal({
 
         {/* Pure White Background Box with Pristine Code */}
         <div className={`bg-white rounded-[32px] shadow-2xl border-4 border-slate-900/10 flex items-center justify-center ${
-          isBarcode ? 'w-full px-5 py-6' : 'p-4'
+          isWideCode ? 'w-full px-5 py-6' : 'p-4'
         }`}>
           {dataUrl ? (
             <img
               src={dataUrl}
               alt={title}
               className={
-                isBarcode
+                isWideCode
                   ? 'w-full max-h-52 object-contain'
                   : 'w-64 h-64 sm:w-80 sm:h-80 object-contain image-rendering-pixelated'
               }
             />
           ) : (
-            <div className={isBarcode ? 'w-full h-40 flex items-center justify-center' : 'w-64 h-64 flex items-center justify-center'}>
+            <div className={isWideCode ? 'w-full h-40 flex items-center justify-center' : 'w-64 h-64 flex items-center justify-center'}>
               <div className="w-10 h-10 border-4 border-slate-300 border-t-slate-800 rounded-full animate-spin" />
             </div>
           )}

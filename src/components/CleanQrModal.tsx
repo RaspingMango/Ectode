@@ -34,6 +34,7 @@ import {
   StoredQrItem,
   getBarcodeFormatLabel,
   is1DBarcodeFormat,
+  isSquareCodeFormat,
   parseQrContent,
   resolveSafeCodeFormat,
   suggestFolderForType,
@@ -141,6 +142,7 @@ export function CleanQrModal({
   const [linkInspection, setLinkInspection] = useState<UrlInspectionResult | null>(null);
 
   const isBarcode = is1DBarcodeFormat(safeFormat);
+  const isWideCode = !isSquareCodeFormat(safeFormat);
   const safeActionUrl = sanitizeExternalUrl(parsed.actionUrl);
   const nativeLinkEnabled = isNativeLinkPlatform();
 
@@ -831,7 +833,7 @@ export function CleanQrModal({
 
               <div
                 className={`rounded-3xl transition-all shadow-xl my-2 border border-black/10 flex items-center justify-center ${
-                  isBarcode
+                  isWideCode
                     ? `w-full max-w-[320px] px-4 py-5 ${showTurnstileMode ? 'mt-8' : ''}`
                     : `p-4 ${showTurnstileMode ? 'mt-7 sm:mt-5' : ''}`
                 } ${transparentBg ? 'bg-checkerboard' : ''}`}
@@ -842,13 +844,13 @@ export function CleanQrModal({
                     src={dataUrl}
                     alt={isBarcode ? 'Pristine Barcode' : 'Pristine QR'}
                     className={
-                      isBarcode
+                      isWideCode
                         ? 'w-full h-36 sm:h-40 object-contain'
                         : 'w-48 h-48 sm:w-56 sm:h-56 object-contain image-rendering-pixelated'
                     }
                   />
                 ) : (
-                  <div className={isBarcode ? 'w-full h-36 flex items-center justify-center' : 'w-48 h-48 flex items-center justify-center'}>
+                  <div className={isWideCode ? 'w-full h-36 flex items-center justify-center' : 'w-48 h-48 flex items-center justify-center'}>
                     <div className={`w-8 h-8 border-3 ${isDark ? 'border-[#a8f09b]' : 'border-[#2e6c31]'} border-t-transparent rounded-full animate-spin`} />
                   </div>
                 )}

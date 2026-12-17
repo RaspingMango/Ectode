@@ -20,14 +20,17 @@ export interface Folder {
 export type CodeFormat =
   | 'QR_CODE'
   | 'CODE_128'
+  | 'CODE_93'
+  | 'CODE_39'
   | 'EAN_13'
   | 'EAN_8'
   | 'UPC_A'
   | 'UPC_E'
-  | 'CODE_39'
   | 'ITF'
   | 'CODABAR'
-  | 'PDF_417';
+  | 'PDF_417'
+  | 'DATA_MATRIX'
+  | 'AZTEC';
 
 export type QrDataType = 'url' | 'wifi' | 'vcard' | 'ticket' | 'loyalty' | 'barcode' | 'phone' | 'email' | 'text';
 
@@ -56,14 +59,17 @@ export interface StoredQrItem {
 
 export const BARCODE_FORMATS: CodeFormat[] = [
   'CODE_128',
+  'CODE_93',
+  'CODE_39',
   'EAN_13',
   'EAN_8',
   'UPC_A',
   'UPC_E',
-  'CODE_39',
   'ITF',
   'CODABAR',
   'PDF_417',
+  'DATA_MATRIX',
+  'AZTEC',
 ];
 
 export type DownloadImageFormat = 'png' | 'svg' | 'jpeg';
@@ -87,8 +93,16 @@ export function is1DBarcodeFormat(format?: CodeFormat | null): boolean {
   return Boolean(format && format !== 'QR_CODE');
 }
 
+export function is2DBwippFormat(format?: CodeFormat | null): boolean {
+  return format === 'PDF_417' || format === 'DATA_MATRIX' || format === 'AZTEC';
+}
+
+export function isSquareCodeFormat(format?: CodeFormat | null): boolean {
+  return !format || format === 'QR_CODE' || format === 'DATA_MATRIX' || format === 'AZTEC';
+}
+
 export function supportsBarcodeValueText(format?: CodeFormat | null): boolean {
-  return Boolean(format && format !== 'QR_CODE' && format !== 'PDF_417');
+  return Boolean(format && format !== 'QR_CODE' && !is2DBwippFormat(format));
 }
 
 export function resolveSafeCodeFormat(
@@ -102,14 +116,17 @@ export function resolveSafeCodeFormat(
 export function getBarcodeFormatLabel(format?: CodeFormat | null): string {
   switch (format) {
     case 'CODE_128': return 'Code 128';
+    case 'CODE_93': return 'Code 93';
+    case 'CODE_39': return 'Code 39';
     case 'EAN_13': return 'EAN-13';
     case 'EAN_8': return 'EAN-8';
     case 'UPC_A': return 'UPC-A';
     case 'UPC_E': return 'UPC-E';
-    case 'CODE_39': return 'Code 39';
     case 'ITF': return 'ITF-14';
     case 'CODABAR': return 'Codabar';
     case 'PDF_417': return 'PDF417';
+    case 'DATA_MATRIX': return 'Data Matrix';
+    case 'AZTEC': return 'Aztec';
     case 'QR_CODE':
     default:
       return 'QR Code';
@@ -118,6 +135,7 @@ export function getBarcodeFormatLabel(format?: CodeFormat | null): string {
 
 export function getJsBarcodeFormat(format: CodeFormat): string {
   switch (format) {
+    case 'CODE_93': return 'CODE93FullASCII';
     case 'EAN_13': return 'EAN13';
     case 'EAN_8': return 'EAN8';
     case 'UPC_A': return 'UPC';
@@ -156,10 +174,13 @@ export interface BarcodeValidationResult {
     | 'upcaCheckDigit'
     | 'upceDigits'
     | 'code39Chars'
+    | 'code93Ascii'
     | 'itfDigits'
     | 'codabarChars'
     | 'code128Ascii'
-    | 'pdf417Length';
+    | 'pdf417Length'
+    | 'dataMatrixLength'
+    | 'aztecLength';
   normalizedValue: string;
 }
 
@@ -220,6 +241,12 @@ export function validateBarcodePayload(value: string, format: CodeFormat): Barco
       }
       return { valid: true, normalizedValue: upper };
     }
+    case 'CODE_93': {
+      if (!/^[\x20-\x7E]+$/.test(trimmed)) {
+        return { valid: false, errorKey: 'code93Ascii', normalizedValue: trimmed };
+      }
+      return { valid: true, normalizedValue: trimmed };
+    }
     case 'ITF': {
       if (!/^\d+$/.test(trimmed) || trimmed.length % 2 !== 0) {
         return { valid: false, errorKey: 'itfDigits', normalizedValue: trimmed };
@@ -239,6 +266,20 @@ export function validateBarcodePayload(value: string, format: CodeFormat): Barco
       }
       return { valid: true, normalizedValue: trimmed };
     }
+    case 'DATA_MATRIX': {
+      const byteLength = new TextEncoder().encode(trimmed).length;
+      if (byteLength > 1500) {
+        return { valid: false, errorKey: 'dataMatrixLength', normalizedValue: trimmed };
+      }
+      return { valid: true, normalizedValue: trimmed };
+    }
+    case 'AZTEC': {
+      const byteLength = new TextEncoder().encode(trimmed).length;
+      if (byteLength > 1900) {
+        return { valid: false, errorKey: 'aztecLength', normalizedValue: trimmed };
+      }
+      return { valid: true, normalizedValue: trimmed };
+    }
     case 'CODE_128':
     default: {
       // Standard printable ASCII (0x20-0x7E)
@@ -252,6 +293,7 @@ export function validateBarcodePayload(value: string, format: CodeFormat): Barco
 
 export function getSampleBarcodeValue(format: CodeFormat): string {
   switch (format) {
+    case 'CODE_93': return 'ECTODE-93';
     case 'EAN_13': return '4607004650932';
     case 'EAN_8': return '46012340';
     case 'UPC_A': return '036000291452';
@@ -260,6 +302,8 @@ export function getSampleBarcodeValue(format: CodeFormat): string {
     case 'ITF': return '123456789012';
     case 'CODABAR': return 'A40156B';
     case 'PDF_417': return 'ECTODE-PDF417-2026';
+    case 'DATA_MATRIX': return 'ECTODE-DM-2026';
+    case 'AZTEC': return 'ECTODE-AZTEC-2026';
     case 'CODE_128':
     default:
       return 'ECTODE-8849201';

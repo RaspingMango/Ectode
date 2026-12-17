@@ -61,6 +61,9 @@ export function mapNativeCodeFormat(rawFormat?: string | null): CodeFormat {
   switch ((rawFormat || '').toUpperCase()) {
     case 'CODE_128':
       return 'CODE_128';
+    case 'CODE_93':
+    case 'CODE93':
+      return 'CODE_93';
     case 'EAN_13':
       return 'EAN_13';
     case 'EAN_8':
@@ -78,6 +81,11 @@ export function mapNativeCodeFormat(rawFormat?: string | null): CodeFormat {
     case 'PDF_417':
     case 'PDF417':
       return 'PDF_417';
+    case 'DATA_MATRIX':
+    case 'DATAMATRIX':
+      return 'DATA_MATRIX';
+    case 'AZTEC':
+      return 'AZTEC';
     case 'QR_CODE':
     default:
       return 'QR_CODE';

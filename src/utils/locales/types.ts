@@ -297,10 +297,13 @@ export interface TranslationSchema {
   barcodeErrUpcaCheck: string;
   barcodeErrUpceDigits: string;
   barcodeErrCode39: string;
+  barcodeErrCode93: string;
   barcodeErrItf: string;
   barcodeErrCodabar: string;
   barcodeErrCode128: string;
   barcodeErrPdf417Length: string;
+  barcodeErrDataMatrixLength: string;
+  barcodeErrAztecLength: string;
   codeTypeSwitchLabel: string;
   codeKindQr: string;
   codeKindBarcode: string;

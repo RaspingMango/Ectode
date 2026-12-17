@@ -44,6 +44,8 @@ import {
   getBarcodeFormatLabel,
   getSampleBarcodeValue,
   is1DBarcodeFormat,
+  is2DBwippFormat,
+  isSquareCodeFormat,
   suggestFolderForType,
   supportsBarcodeValueText,
   validateBarcodePayload,
@@ -257,6 +259,7 @@ export function GeneratorView({
 
   const activeCodeFormat: CodeFormat = template === 'barcode' ? barcodeFormat : 'QR_CODE';
   const isBarcodeMode = is1DBarcodeFormat(activeCodeFormat);
+  const isWidePreview = !isSquareCodeFormat(activeCodeFormat);
   const hasBarcodeTextOption = supportsBarcodeValueText(activeCodeFormat);
 
   const barcodeValidation = useMemo<BarcodeValidationResult>(() => {
@@ -278,9 +281,12 @@ export function GeneratorView({
       case 'upcaCheckDigit': return t.barcodeErrUpcaCheck;
       case 'upceDigits': return t.barcodeErrUpceDigits;
       case 'code39Chars': return t.barcodeErrCode39;
+      case 'code93Ascii': return t.barcodeErrCode93;
       case 'itfDigits': return t.barcodeErrItf;
       case 'codabarChars': return t.barcodeErrCodabar;
       case 'pdf417Length': return t.barcodeErrPdf417Length;
+      case 'dataMatrixLength': return t.barcodeErrDataMatrixLength;
+      case 'aztecLength': return t.barcodeErrAztecLength;
       case 'code128Ascii':
       default:
         return t.barcodeErrCode128;
@@ -1033,7 +1039,7 @@ export function GeneratorView({
                     <span>{t.barcodeSampleFill}</span>
                   </button>
                 </div>
-                {barcodeFormat === 'PDF_417' ? (
+                {is2DBwippFormat(barcodeFormat) ? (
                   <textarea
                     rows={3}
                     value={barcodeValue}
@@ -1255,12 +1261,12 @@ export function GeneratorView({
             >
               <div
                 className={`rounded-3xl shadow-xl transition-all my-1 sm:my-1.5 border border-black/10 flex items-center justify-center ${
-                  isBarcodeMode ? 'w-full px-4 py-4' : 'p-3 sm:p-3.5'
+                  isWidePreview ? 'w-full px-4 py-4' : 'p-3 sm:p-3.5'
                 } ${transparentBg ? 'bg-checkerboard' : ''}`}
                 style={transparentBg ? undefined : { backgroundColor: bgColor }}
               >
                 {isBarcodeMode && barcodeErrorText ? (
-                  <div className="w-full h-32 sm:h-36 flex flex-col items-center justify-center text-center px-3 gap-2">
+                  <div className={isWidePreview ? 'w-full h-32 sm:h-36 flex flex-col items-center justify-center text-center px-3 gap-2' : 'w-40 h-40 sm:w-48 sm:h-48 flex flex-col items-center justify-center text-center px-3 gap-2'}>
                     <Barcode className="w-8 h-8 text-slate-400" />
                     <span className="text-xs font-semibold text-slate-600">{barcodeErrorText}</span>
                   </div>
@@ -1269,13 +1275,13 @@ export function GeneratorView({
                     src={previewDataUrl}
                     alt={isBarcodeMode ? 'Barcode Preview' : 'QR Preview'}
                     className={
-                      isBarcodeMode
+                      isWidePreview
                         ? 'w-full h-32 sm:h-36 object-contain'
                         : 'w-40 h-40 sm:w-48 sm:h-48 object-contain image-rendering-pixelated'
                     }
                   />
                 ) : (
-                  <div className={isBarcodeMode ? 'w-full h-32 sm:h-36 flex items-center justify-center' : 'w-40 h-40 sm:w-48 sm:h-48 flex items-center justify-center'}>
+                  <div className={isWidePreview ? 'w-full h-32 sm:h-36 flex items-center justify-center' : 'w-40 h-40 sm:w-48 sm:h-48 flex items-center justify-center'}>
                     <div className={`w-6 h-6 border-2 ${isDark ? 'border-[#a8f09b]' : 'border-[#2e6c31]'} border-t-transparent rounded-full animate-spin`} />
                   </div>
                 )}

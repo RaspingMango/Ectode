@@ -14,7 +14,7 @@ import {
   HelpCircle,
   Check,
 } from 'lucide-react';
-import { scanImageData, scanImageFile } from '../utils/qrScanner';
+import { normalizeScannedPayloadText, scanImageData, scanImageFile } from '../utils/qrScanner';
 import type { CodeFormat } from '../utils/qrLogic';
 import type { QrErrorCorrectionLevel } from '../utils/qrStyle';
 import { playScanSuccessSound, playTapSound, triggerHaptic } from '../utils/audio';
@@ -438,10 +438,11 @@ export function ScannerView({
         setHasTorch(false);
         playScanSuccessSound();
         triggerHaptic([40, 30, 80]);
+        const nextFormat = mapNativeCodeFormat(event.format);
         onQrDetected(
-          event.data,
+          normalizeScannedPayloadText(event.data, nextFormat),
           'camera',
-          mapNativeCodeFormat(event.format),
+          nextFormat,
           mapNativeErrorCorrectionLevel(event.errorCorrectionLevel)
         );
       });

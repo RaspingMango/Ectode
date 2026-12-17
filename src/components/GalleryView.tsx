@@ -21,6 +21,7 @@ import {
   filterAndSortQrItems,
   getBarcodeFormatLabel,
   is1DBarcodeFormat,
+  isSquareCodeFormat,
   resolveSafeCodeFormat,
 } from '../utils/qrLogic';
 import { generateQrDataUrl } from '../utils/qrRenderer';
@@ -471,8 +472,8 @@ export function GalleryView({
                   className="flex items-start gap-3.5 cursor-pointer select-none"
                 >
                   {(() => {
-                    const isBarcode = is1DBarcodeFormat(item.codeFormat);
                     const format = resolveSafeCodeFormat(item.rawContent, item.codeFormat || 'QR_CODE');
+                    const isWideThumb = !isSquareCodeFormat(format);
                     const bgColor = item.style?.bgColor || '#ffffff';
                     const isTransparent = Boolean(item.style?.transparentBg);
                     const cacheKey = `${item.id}|${item.rawContent}|${format}|${getQrStyleCacheKey(item.style)}`;
@@ -481,7 +482,7 @@ export function GalleryView({
                     return (
                       <div
                         className={`shrink-0 p-1.5 rounded-2xl shadow-sm flex items-center justify-center overflow-hidden border border-black/10 ${
-                          isBarcode
+                          isWideThumb
                             ? 'w-24 h-16 sm:w-28 sm:h-18'
                             : 'w-18 h-18 sm:w-20 sm:h-20'
                         } ${isTransparent ? 'bg-checkerboard' : ''}`}
@@ -491,7 +492,7 @@ export function GalleryView({
                           <img
                             src={thumbUrl}
                             alt={item.title}
-                            className={`w-full h-full object-contain ${isBarcode ? '' : 'image-rendering-pixelated'}`}
+                            className={`w-full h-full object-contain ${isWideThumb ? '' : 'image-rendering-pixelated'}`}
                           />
                         ) : (
                           <div className="w-4 h-4 border-2 border-slate-400 border-t-slate-800 rounded-full animate-spin" />

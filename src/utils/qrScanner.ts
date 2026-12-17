@@ -1,7 +1,7 @@
 import jsQR from 'jsqr';
 import * as ZXingNS from '@zxing/library';
 import type { BarcodeFormat as ZXingBarcodeFormat, Result as ZXingResult } from '@zxing/library';
-import type { CodeFormat } from './qrLogic';
+import { is2DBwippFormat, type CodeFormat } from './qrLogic';
 import { normalizeOptionalQrEcc, type QrErrorCorrectionLevel } from './qrStyle';
 
 export const ZXing: typeof ZXingNS =
@@ -34,14 +34,17 @@ function getZxingReader(): ZXingNS.MultiFormatReader {
   const hints = new Map();
   hints.set(ZXing.DecodeHintType.POSSIBLE_FORMATS, [
     ZXing.BarcodeFormat.CODE_128,
+    ZXing.BarcodeFormat.CODE_93,
+    ZXing.BarcodeFormat.CODE_39,
     ZXing.BarcodeFormat.EAN_13,
     ZXing.BarcodeFormat.EAN_8,
     ZXing.BarcodeFormat.UPC_A,
     ZXing.BarcodeFormat.UPC_E,
-    ZXing.BarcodeFormat.CODE_39,
     ZXing.BarcodeFormat.ITF,
     ZXing.BarcodeFormat.CODABAR,
     ZXing.BarcodeFormat.PDF_417,
+    ZXing.BarcodeFormat.AZTEC,
+    ZXing.BarcodeFormat.DATA_MATRIX,
   ]);
   hints.set(ZXing.DecodeHintType.TRY_HARDER, true);
   reader.setHints(hints);
@@ -68,6 +71,10 @@ export function mapZxingFormatToCodeFormat(zxingFormat: ZXingBarcodeFormat): Cod
   switch (zxingFormat) {
     case ZXing.BarcodeFormat.CODE_128:
       return 'CODE_128';
+    case ZXing.BarcodeFormat.CODE_93:
+      return 'CODE_93';
+    case ZXing.BarcodeFormat.CODE_39:
+      return 'CODE_39';
     case ZXing.BarcodeFormat.EAN_13:
       return 'EAN_13';
     case ZXing.BarcodeFormat.EAN_8:
@@ -76,14 +83,16 @@ export function mapZxingFormatToCodeFormat(zxingFormat: ZXingBarcodeFormat): Cod
       return 'UPC_A';
     case ZXing.BarcodeFormat.UPC_E:
       return 'UPC_E';
-    case ZXing.BarcodeFormat.CODE_39:
-      return 'CODE_39';
     case ZXing.BarcodeFormat.ITF:
       return 'ITF';
     case ZXing.BarcodeFormat.CODABAR:
       return 'CODABAR';
     case ZXing.BarcodeFormat.PDF_417:
       return 'PDF_417';
+    case ZXing.BarcodeFormat.DATA_MATRIX:
+      return 'DATA_MATRIX';
+    case ZXing.BarcodeFormat.AZTEC:
+      return 'AZTEC';
     case ZXing.BarcodeFormat.QR_CODE:
     default:
       return 'QR_CODE';
@@ -149,6 +158,10 @@ export function decodePdf417Text(raw: string): string {
   } catch {
     return raw;
   }
+}
+
+export function normalizeScannedPayloadText(raw: string, format: CodeFormat): string {
+  return is2DBwippFormat(format) ? decodePdf417Text(raw) : raw;
 }
 
 export function extractQrEccFromZxingResult(result: ZXingResult | null | undefined): QrErrorCorrectionLevel | undefined {
@@ -299,7 +312,7 @@ export function scanBarcodeWithZxing(imageData: ImageData): ScanResult | null {
           if (result && result.getText()) {
             const format = mapZxingFormatToCodeFormat(result.getBarcodeFormat());
             const rawText = result.getText();
-            const data = format === 'PDF_417' ? decodePdf417Text(rawText) : rawText;
+            const data = normalizeScannedPayloadText(rawText, format);
             return {
               data,
               format,

@@ -2,6 +2,8 @@ import bwipjs from 'bwip-js';
 import { normalizeHexColor } from './color';
 import { DEFAULT_GRADIENT_COLOR, QrCustomStyle, normalizeQrCustomStyle } from './qrStyle';
 
+export type Bwipp2dFormat = 'PDF_417' | 'DATA_MATRIX' | 'AZTEC';
+
 export interface Pdf417Matrix {
   cols: number;
   rows: number;
@@ -14,33 +16,48 @@ export interface Pdf417RenderOptions extends QrCustomStyle {
   imageFormat?: 'png' | 'jpeg';
 }
 
-export function buildPdf417Matrix(text: string): Pdf417Matrix {
+function getBwipBcid(format: Bwipp2dFormat): string {
+  switch (format) {
+    case 'DATA_MATRIX':
+      return 'datamatrix';
+    case 'AZTEC':
+      return 'azteccode';
+    case 'PDF_417':
+    default:
+      return 'pdf417';
+  }
+}
+
+export function build2dMatrix(text: string, format: Bwipp2dFormat = 'PDF_417'): Pdf417Matrix {
   const payload = text.trim();
   if (!payload) {
-    throw new Error('Cannot generate PDF417 for empty payload');
+    throw new Error(`Cannot generate ${format} for empty payload`);
   }
 
+  const bcid = getBwipBcid(format);
   const hasNonAscii = /[^\x00-\x7F]/.test(payload);
-  const bwipOptions = hasNonAscii
-    ? {
-        bcid: 'pdf417',
-        text: `^ECI000026${payload.replace(/\^/g, '^^')}`,
-        parsefnc: true,
-      }
-    : {
-        bcid: 'pdf417',
-        text: payload,
-      };
+  // PDF417 benefits from ECI 000026 for UTF-8; Data Matrix & Aztec encode UTF-8 bytes directly in bwip-js
+  const bwipOptions =
+    format === 'PDF_417' && hasNonAscii
+      ? {
+          bcid,
+          text: `^ECI000026${payload.replace(/\^/g, '^^')}`,
+          parsefnc: true,
+        }
+      : {
+          bcid,
+          text: payload,
+        };
 
   const symbols = bwipjs.raw(bwipOptions);
   const sym = symbols?.[0];
   if (!sym || !('pixx' in sym) || !sym.pixx || !sym.pixs?.length) {
-    throw new Error('PDF417 symbol generation returned an empty matrix');
+    throw new Error(`${format} symbol generation returned an empty matrix`);
   }
 
   const cols = sym.pixx;
   const rows = Math.max(1, Math.floor(sym.pixs.length / cols));
-  const rowAspect = Math.max(1, Math.round(sym.pixy / rows) || 3);
+  const rowAspect = format === 'PDF_417' ? Math.max(1, Math.round(sym.pixy / rows) || 3) : 1;
 
   return {
     cols,
@@ -48,6 +65,10 @@ export function buildPdf417Matrix(text: string): Pdf417Matrix {
     rowAspect,
     modules: Uint8Array.from(sym.pixs),
   };
+}
+
+export function buildPdf417Matrix(text: string): Pdf417Matrix {
+  return build2dMatrix(text, 'PDF_417');
 }
 
 export function buildPdf417Runs(matrix: Pdf417Matrix): Array<{ row: number; colStart: number; span: number }> {
@@ -73,15 +94,16 @@ export function buildPdf417Runs(matrix: Pdf417Matrix): Array<{ row: number; colS
   return runs;
 }
 
-export function buildPdf417SvgString(
+export function build2dSvgString(
   text: string,
-  options: Pdf417RenderOptions = {}
+  options: Pdf417RenderOptions = {},
+  format: Bwipp2dFormat = 'PDF_417'
 ): string {
   const style = normalizeQrCustomStyle(options);
-  const matrix = buildPdf417Matrix(text);
+  const matrix = build2dMatrix(text, format);
   const runs = buildPdf417Runs(matrix);
 
-  const quietModules = Math.max(2, style.margin * 2);
+  const quietModules = format === 'PDF_417' ? Math.max(2, style.margin * 2) : Math.max(2, style.margin);
   const unitW = matrix.cols + quietModules * 2;
   const unitH = matrix.rows * matrix.rowAspect + quietModules * 2;
 
@@ -100,16 +122,19 @@ export function buildPdf417SvgString(
   const fg = normalizeHexColor(style.fgColor, '#000000');
   const bg = normalizeHexColor(style.bgColor, '#ffffff');
   const gradEnd = normalizeHexColor(style.gradientColor || DEFAULT_GRADIENT_COLOR, DEFAULT_GRADIENT_COLOR);
+  const gradId = `ectode-${format.toLowerCase()}-grad`;
 
   const defs = style.useGradient
-    ? `<defs><linearGradient id="ectode-pdf417-grad" x1="0%" y1="0%" x2="100%" y2="0%"><stop offset="0%" stop-color="${fg}"/><stop offset="100%" stop-color="${gradEnd}"/></linearGradient></defs>`
+    ? `<defs><linearGradient id="${gradId}" x1="0%" y1="0%" x2="100%" y2="${
+        format === 'PDF_417' ? '0%' : '100%'
+      }"><stop offset="0%" stop-color="${fg}"/><stop offset="100%" stop-color="${gradEnd}"/></linearGradient></defs>`
     : '';
 
   const bgRect = style.transparentBg
     ? ''
     : `<rect width="${unitW}" height="${unitH}" fill="${bg}"/>`;
 
-  const fillAttr = style.useGradient ? 'url(#ectode-pdf417-grad)' : fg;
+  const fillAttr = style.useGradient ? `url(#${gradId})` : fg;
 
   return [
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${unitW} ${unitH}" width="${svgW}" height="${svgH}" shape-rendering="crispEdges">`,
@@ -122,21 +147,30 @@ export function buildPdf417SvgString(
     .join('');
 }
 
-export function generatePdf417DataUrl(
+export function buildPdf417SvgString(
   text: string,
   options: Pdf417RenderOptions = {}
 ): string {
+  return build2dSvgString(text, options, 'PDF_417');
+}
+
+export function generate2dDataUrl(
+  text: string,
+  options: Pdf417RenderOptions = {},
+  format: Bwipp2dFormat = 'PDF_417'
+): string {
   const style = normalizeQrCustomStyle(options);
-  const matrix = buildPdf417Matrix(text);
+  const matrix = build2dMatrix(text, format);
   const runs = buildPdf417Runs(matrix);
 
   const targetWidth = options.width || 512;
   const imageFormat = options.imageFormat || 'png';
   const useTransparent = style.transparentBg && imageFormat !== 'jpeg';
 
-  const quietModules = Math.max(2, style.margin * 2);
+  const quietModules = format === 'PDF_417' ? Math.max(2, style.margin * 2) : Math.max(2, style.margin);
   const totalUnitW = matrix.cols + quietModules * 2;
-  const scaleX = Math.max(2, Math.min(8, Math.round(targetWidth / totalUnitW)));
+  const maxScale = format === 'PDF_417' ? 8 : 48;
+  const scaleX = Math.max(2, Math.min(maxScale, Math.round(targetWidth / totalUnitW)));
   const scaleY = scaleX * matrix.rowAspect;
   const padPx = quietModules * scaleX;
 
@@ -162,7 +196,10 @@ export function generatePdf417DataUrl(
       style.gradientColor || DEFAULT_GRADIENT_COLOR,
       DEFAULT_GRADIENT_COLOR
     );
-    const grad = ctx.createLinearGradient(padPx, 0, canvas.width - padPx, 0);
+    const grad =
+      format === 'PDF_417'
+        ? ctx.createLinearGradient(padPx, 0, canvas.width - padPx, 0)
+        : ctx.createLinearGradient(padPx, padPx, canvas.width - padPx, canvas.height - padPx);
     grad.addColorStop(0, fg);
     grad.addColorStop(1, gradEnd);
     ctx.fillStyle = grad;
@@ -182,6 +219,13 @@ export function generatePdf417DataUrl(
   return imageFormat === 'jpeg'
     ? canvas.toDataURL('image/jpeg', 0.95)
     : canvas.toDataURL('image/png');
+}
+
+export function generatePdf417DataUrl(
+  text: string,
+  options: Pdf417RenderOptions = {}
+): string {
+  return generate2dDataUrl(text, options, 'PDF_417');
 }
 
 export function renderPdf417MatrixToLuminance(

@@ -1,6 +1,6 @@
 # Ectode
 
-**Ectode** (`v1.6.0`) is an offline-first mobile and web utility (Android + PWA) for scanning QR codes and barcodes (from the camera, screen, or images), reconstructing them in crisp clean quality, generating and styling custom codes, and organizing them into folders.
+**Ectode** (`v1.6.1`) is an offline-first mobile and web utility (Android + PWA) for scanning QR codes and barcodes (from the camera, screen, or images), reconstructing them in crisp clean quality, generating and styling custom codes, and organizing them into folders.
 
 ---
 
@@ -11,14 +11,14 @@
 - **Screen capture scanning** — recognize codes directly from your device screen (via `MediaProjection` on Android or `getDisplayMedia` in the browser).
 - **Image import** — scan from files, screenshots, clipboard paste, or drag-and-drop.
 - **Supported formats**:
-  - 2D: **QR Code** (with original ECC level `L / M / Q / H` detection & preservation), **PDF417** (with UTF-8 & multi-line support)
-  - 1D: **Code 128**, **EAN-13**, **EAN-8**, **UPC-A**, **UPC-E**, **Code 39**, **ITF-14**, **Codabar**
+  - 2D: **QR Code** (with original ECC level `L / M / Q / H` detection & preservation), **PDF417**, **Data Matrix**, and **Aztec** (with UTF-8 & multi-line support)
+  - 1D: **Code 128**, **Code 93**, **Code 39**, **EAN-13**, **EAN-8**, **UPC-A**, **UPC-E**, **ITF-14**, **Codabar**
 - **Smart content parsing** — automatic detection of URLs, Wi-Fi networks, contacts (vCard/MeCard), phone numbers, e-mails, tickets, loyalty cards, and plain text.
 
 ### Clean Reconstruction & Generation
 - **High-clarity output** — restores blurry or wrinkled scanned codes into crisp vector/raster graphics while preserving detected QR error correction levels.
 - **Code generator**:
-  - Unified code-standard bar starting with **QR Code** (with format templates for **Text**, **URL**, **Wi-Fi**, **Ticket**, **Loyalty Card**, **vCard Contact**, **Phone**, and **Email**), followed by **Code 128**, **EAN-13**, **EAN-8**, **UPC-A**, **UPC-E**, **Code 39**, **ITF-14**, **Codabar**, and **PDF417**.
+  - Unified code-standard bar starting with **QR Code** (with format templates for **Text**, **URL**, **Wi-Fi**, **Ticket**, **Loyalty Card**, **vCard Contact**, **Phone**, and **Email**), followed by **Code 128**, **Code 93**, **Code 39**, **EAN-13**, **EAN-8**, **UPC-A**, **UPC-E**, **ITF-14**, **Codabar**, **PDF417**, **Data Matrix**, and **Aztec**.
 - **Appearance customization**:
   - Built-in color presets and custom RGB palette (with per-channel sliders and color swap),
   - **8 QR module shapes**, **8 corner border styles**, and **8 corner center styles** with independent corner colors,
@@ -45,7 +45,7 @@
 ## Tech Stack
 
 - **Frontend:** React 19, TypeScript, Vite 8, `vite-plugin-pwa`, Tailwind CSS 4, Motion, Lucide Icons
-- **QR & Barcode Engine:** `qrcode`, `jsqr`, `jsbarcode`, `bwip-js` (PDF417), `@zxing/library`, Google ZXing (`com.google.zxing:core`)
+- **QR & Barcode Engine:** `qrcode`, `jsqr`, `jsbarcode`, `bwip-js` (PDF417, Data Matrix, Aztec), `@zxing/library`, Google ZXing (`com.google.zxing:core`)
 - **Mobile Runtime:** Capacitor 8 (Android), CameraX 1.4.2
 - **Native Android Plugins:**
   - `NativeCameraPlugin` — CameraX preview, decoding, and torch toggle
@@ -125,7 +125,7 @@ Runs on pushes to `main` / `master` or manual `workflow_dispatch`:
 │   ├── components/          # UI components (scanner, gallery, generator, settings, modals)
 │   ├── utils/
 │   │   ├── locales/         # Localization dictionaries for all 10 supported languages
-│   │   └── *.ts             # Parsing, PDF417/QR/1D rendering, styling, PWA, bridges, and tests
+│   │   └── *.ts             # Parsing, QR/2D/1D rendering, styling, PWA, bridges, and tests
 │   ├── App.tsx              # Root component and navigation
 │   └── main.tsx             # React entry point
 ├── capacitor.config.ts      # Capacitor configuration (appId: com.raspingmango.ectode)

@@ -488,16 +488,17 @@ public class ScreenCaptureService extends Service {
         List<BarcodeFormat> formats = Arrays.asList(
             BarcodeFormat.QR_CODE,
             BarcodeFormat.CODE_128,
+            BarcodeFormat.CODE_93,
+            BarcodeFormat.CODE_39,
             BarcodeFormat.EAN_13,
             BarcodeFormat.EAN_8,
             BarcodeFormat.UPC_A,
             BarcodeFormat.UPC_E,
-            BarcodeFormat.CODE_39,
             BarcodeFormat.ITF,
             BarcodeFormat.CODABAR,
             BarcodeFormat.PDF_417,
-            BarcodeFormat.DATA_MATRIX,
-            BarcodeFormat.AZTEC
+            BarcodeFormat.AZTEC,
+            BarcodeFormat.DATA_MATRIX
         );
         hints.put(DecodeHintType.POSSIBLE_FORMATS, formats);
         hints.put(DecodeHintType.TRY_HARDER, Boolean.TRUE);

@@ -10,6 +10,8 @@ import {
   validateBarcodePayload,
   computeGs1CheckDigit,
   is1DBarcodeFormat,
+  is2DBwippFormat,
+  isSquareCodeFormat,
   getBarcodeFormatLabel,
   getJsBarcodeFormat,
   getSampleBarcodeValue,
@@ -28,12 +30,15 @@ import {
 import QRCode from 'qrcode';
 import {
   decodePdf417Text,
+  normalizeScannedPayloadText,
   scanBarcodeWithZxing,
   scanImageData,
   mapZxingFormatToCodeFormat,
   ZXing,
 } from './qrScanner';
 import {
+  build2dMatrix,
+  build2dSvgString,
   buildPdf417Matrix,
   buildPdf417SvgString,
   renderPdf417MatrixToLuminance,
@@ -265,20 +270,49 @@ test('GS1 check digit calculation and EAN/UPC validation', () => {
 test('barcode format helpers and all sample values validate & encode cleanly', () => {
   assert.equal(is1DBarcodeFormat('QR_CODE'), false);
   assert.equal(is1DBarcodeFormat('EAN_13'), true);
+  assert.equal(is1DBarcodeFormat('CODE_93'), true);
   assert.equal(is1DBarcodeFormat('PDF_417'), true);
+  assert.equal(is1DBarcodeFormat('DATA_MATRIX'), true);
+  assert.equal(is1DBarcodeFormat('AZTEC'), true);
+
+  assert.equal(is2DBwippFormat('QR_CODE'), false);
+  assert.equal(is2DBwippFormat('CODE_93'), false);
+  assert.equal(is2DBwippFormat('PDF_417'), true);
+  assert.equal(is2DBwippFormat('DATA_MATRIX'), true);
+  assert.equal(is2DBwippFormat('AZTEC'), true);
+
+  assert.equal(isSquareCodeFormat('QR_CODE'), true);
+  assert.equal(isSquareCodeFormat('DATA_MATRIX'), true);
+  assert.equal(isSquareCodeFormat('AZTEC'), true);
+  assert.equal(isSquareCodeFormat('PDF_417'), false);
+  assert.equal(isSquareCodeFormat('CODE_93'), false);
+  assert.equal(isSquareCodeFormat('CODE_128'), false);
+
   assert.equal(supportsBarcodeValueText('CODE_128'), true);
+  assert.equal(supportsBarcodeValueText('CODE_93'), true);
   assert.equal(supportsBarcodeValueText('PDF_417'), false);
+  assert.equal(supportsBarcodeValueText('DATA_MATRIX'), false);
+  assert.equal(supportsBarcodeValueText('AZTEC'), false);
+
   assert.equal(getBarcodeFormatLabel('EAN_13'), 'EAN-13');
+  assert.equal(getBarcodeFormatLabel('CODE_93'), 'Code 93');
   assert.equal(getBarcodeFormatLabel('PDF_417'), 'PDF417');
+  assert.equal(getBarcodeFormatLabel('DATA_MATRIX'), 'Data Matrix');
+  assert.equal(getBarcodeFormatLabel('AZTEC'), 'Aztec');
   assert.equal(getJsBarcodeFormat('UPC_A'), 'UPC');
+  assert.equal(getJsBarcodeFormat('CODE_93'), 'CODE93FullASCII');
+
   assert.equal(mapZxingFormatToCodeFormat(ZXing.BarcodeFormat.EAN_13), 'EAN_13');
+  assert.equal(mapZxingFormatToCodeFormat(ZXing.BarcodeFormat.CODE_93), 'CODE_93');
   assert.equal(mapZxingFormatToCodeFormat(ZXing.BarcodeFormat.PDF_417), 'PDF_417');
+  assert.equal(mapZxingFormatToCodeFormat(ZXing.BarcodeFormat.DATA_MATRIX), 'DATA_MATRIX');
+  assert.equal(mapZxingFormatToCodeFormat(ZXing.BarcodeFormat.AZTEC), 'AZTEC');
 
   for (const fmt of BARCODE_FORMATS) {
     const sample = getSampleBarcodeValue(fmt);
     assert.equal(validateBarcodePayload(sample, fmt).valid, true, `Sample for ${fmt} should be valid`);
-    if (fmt === 'PDF_417') {
-      const svg = buildPdf417SvgString(sample);
+    if (is2DBwippFormat(fmt)) {
+      const svg = build2dSvgString(sample, {}, fmt as 'PDF_417' | 'DATA_MATRIX' | 'AZTEC');
       assert.match(svg, /<svg\b/i);
       assert.match(svg, /<path\b/i);
       continue;
@@ -289,10 +323,12 @@ test('barcode format helpers and all sample values validate & encode cleanly', (
   }
 });
 
-test('scanBarcodeWithZxing decodes generated EAN-13 and CODE_128 barcode pixels round-trip', () => {
+test('scanBarcodeWithZxing decodes generated EAN-13, CODE_128, and CODE_93 barcode pixels round-trip', () => {
   const cases: Array<{ value: string; jsFmt: string; expected: string }> = [
     { value: '4607004650932', jsFmt: 'EAN13', expected: 'EAN_13' },
     { value: 'ECTODE-8849201', jsFmt: 'CODE128', expected: 'CODE_128' },
+    { value: 'ECTODE-93', jsFmt: 'CODE93FullASCII', expected: 'CODE_93' },
+    { value: 'Ectode-93', jsFmt: 'CODE93FullASCII', expected: 'CODE_93' },
   ];
 
   for (const c of cases) {
@@ -573,7 +609,12 @@ test('screen capture helpers map native ZXing formats, route platform cleanly, a
   assert.equal(mapNativeCodeFormat('QR_CODE'), 'QR_CODE');
   assert.equal(mapNativeCodeFormat('ean_13'), 'EAN_13');
   assert.equal(mapNativeCodeFormat('CODE_128'), 'CODE_128');
-  assert.equal(mapNativeCodeFormat('AZTEC'), 'QR_CODE');
+  assert.equal(mapNativeCodeFormat('CODE_93'), 'CODE_93');
+  assert.equal(mapNativeCodeFormat('code93'), 'CODE_93');
+  assert.equal(mapNativeCodeFormat('DATA_MATRIX'), 'DATA_MATRIX');
+  assert.equal(mapNativeCodeFormat('datamatrix'), 'DATA_MATRIX');
+  assert.equal(mapNativeCodeFormat('AZTEC'), 'AZTEC');
+  assert.equal(mapNativeCodeFormat('MAXI_CODE'), 'QR_CODE');
   assert.equal(mapNativeCodeFormat(undefined), 'QR_CODE');
 
   const first = shouldAcceptDetectedCode({ data: 'https://ectode.app', format: 'QR_CODE' }, null, 0, 1000);
@@ -1847,10 +1888,25 @@ test('buildCodeEditorDraft preserves scanned QR ECC levels L, Q, H', () => {
   }
 });
 
-test('getOrderedCodeStandards places QR_CODE first and separates QR formats across all 10 languages', () => {
+test('getOrderedCodeStandards places QR_CODE first and keeps requested Code 128 -> Code 93 -> Code 39 ... Data Matrix -> Aztec order', () => {
   const standards = getOrderedCodeStandards();
   assert.equal(standards[0], 'QR_CODE');
   assert.deepEqual(standards.slice(1), BARCODE_FORMATS);
+  assert.deepEqual(standards, [
+    'QR_CODE',
+    'CODE_128',
+    'CODE_93',
+    'CODE_39',
+    'EAN_13',
+    'EAN_8',
+    'UPC_A',
+    'UPC_E',
+    'ITF',
+    'CODABAR',
+    'PDF_417',
+    'DATA_MATRIX',
+    'AZTEC',
+  ]);
 
   assert.deepEqual(QR_FORMAT_TEMPLATES, [
     'text',
@@ -1941,8 +1997,8 @@ test('PDF417 validation, SVG styling, UTF-8 recovery, and ZXing scan round-trip 
     useGradient: true,
     gradientColor: '#6d28d9',
   });
-  assert.match(styledSvg, /linearGradient id="ectode-pdf417-grad"/);
-  assert.match(styledSvg, /url\(#ectode-pdf417-grad\)/);
+  assert.match(styledSvg, /linearGradient id="ectode-pdf_417-grad"/);
+  assert.match(styledSvg, /url\(#ectode-pdf_417-grad\)/);
   assert.equal(/<rect\b/i.test(styledSvg), false);
 
   for (const payload of [
@@ -1984,6 +2040,106 @@ test('PDF417 validation, SVG styling, UTF-8 recovery, and ZXing scan round-trip 
 
   for (const lang of ['ru', 'en', 'fr', 'de', 'es', 'pt', 'it', 'zh', 'ko', 'ja'] as const) {
     assert.ok(TRANSLATIONS[lang].barcodeErrPdf417Length.trim().length > 0);
+  }
+});
+
+test('Code 93 validation, formatting, and draft creation work cleanly', () => {
+  assert.equal(validateBarcodePayload('', 'CODE_93').errorKey, 'empty');
+  assert.equal(validateBarcodePayload('Привет', 'CODE_93').errorKey, 'code93Ascii');
+  assert.deepEqual(validateBarcodePayload('Ectode-93 / Gate A!', 'CODE_93'), {
+    valid: true,
+    normalizedValue: 'Ectode-93 / Gate A!',
+  });
+  assert.equal(resolveSafeCodeFormat('ECTODE-93', 'CODE_93'), 'CODE_93');
+  assert.equal(resolveSafeCodeFormat('Кириллица', 'CODE_93'), 'QR_CODE');
+
+  const draft = buildCodeEditorDraft({ rawContent: 'ECTODE-93', codeFormat: 'CODE_93' });
+  assert.equal(draft.template, 'barcode');
+  assert.equal(draft.barcodeFormat, 'CODE_93');
+  assert.equal(draft.barcodeValue, 'ECTODE-93');
+
+  for (const lang of ['ru', 'en', 'fr', 'de', 'es', 'pt', 'it', 'zh', 'ko', 'ja'] as const) {
+    assert.ok(TRANSLATIONS[lang].barcodeErrCode93.trim().length > 0);
+  }
+});
+
+test('Data Matrix and Aztec validation, diagonal SVG gradient, UTF-8 round-trip, and native payload normalization work end-to-end', () => {
+  for (const fmt of ['DATA_MATRIX', 'AZTEC'] as const) {
+    assert.ok(BARCODE_FORMATS.includes(fmt));
+    assert.ok(getOrderedCodeStandards().includes(fmt));
+    assert.equal(resolveSafeCodeFormat(`ECTODE-${fmt}-2026`, fmt), fmt);
+    assert.equal(validateBarcodePayload('', fmt).errorKey, 'empty');
+  }
+
+  assert.equal(validateBarcodePayload('A'.repeat(1501), 'DATA_MATRIX').errorKey, 'dataMatrixLength');
+  assert.equal(validateBarcodePayload('A'.repeat(1901), 'AZTEC').errorKey, 'aztecLength');
+  assert.equal(validateBarcodePayload('Привет Ectode 2026!\nGate 14', 'DATA_MATRIX').valid, true);
+  assert.equal(validateBarcodePayload('Привет Ectode 2026!\nGate 14', 'AZTEC').valid, true);
+
+  for (const fmt of ['DATA_MATRIX', 'AZTEC'] as const) {
+    const styledSvg = build2dSvgString(
+      `ECTODE-${fmt}-2026`,
+      {
+        fgColor: '#1b5e20',
+        bgColor: '#ffffff',
+        transparentBg: true,
+        useGradient: true,
+        gradientColor: '#6d28d9',
+      },
+      fmt
+    );
+    const expectedId = `ectode-${fmt.toLowerCase()}-grad`;
+    assert.match(styledSvg, new RegExp(`linearGradient id="${expectedId}"`));
+    assert.match(styledSvg, new RegExp(`url\\(#${expectedId}\\)`));
+    assert.equal(/<rect\b/i.test(styledSvg), false);
+
+    for (const payload of [
+      `ECTODE-${fmt}-2026`,
+      'Line1\nLine2\nGate-A12',
+      'Привет Ectode 2026!',
+      '東京 Gate 42 ✓',
+    ]) {
+      const matrix = build2dMatrix(payload, fmt);
+      assert.equal(matrix.rowAspect, 1);
+      const { luminances, width, height } = renderPdf417MatrixToLuminance(matrix, 6, 4);
+      const rgba = new Uint8ClampedArray(width * height * 4);
+      for (let i = 0; i < width * height; i += 1) {
+        const v = luminances[i];
+        rgba[i * 4] = v;
+        rgba[i * 4 + 1] = v;
+        rgba[i * 4 + 2] = v;
+        rgba[i * 4 + 3] = 255;
+      }
+
+      const scanned = scanBarcodeWithZxing({ data: rgba, width, height } as ImageData);
+      assert.ok(scanned, `Expected ZXing to decode ${fmt} payload: ${payload}`);
+      assert.equal(scanned.format, fmt);
+      assert.equal(scanned.data, payload);
+
+      const parsed = parseQrContent(scanned.data, scanned.format);
+      assert.equal(parsed.codeFormat, fmt);
+      assert.equal(parsed.type, 'barcode');
+
+      const draft = buildCodeEditorDraft({ rawContent: scanned.data, codeFormat: scanned.format });
+      assert.equal(draft.template, 'barcode');
+      assert.equal(draft.barcodeFormat, fmt);
+      assert.equal(draft.barcodeValue, payload.trim());
+    }
+  }
+
+  assert.equal(
+    normalizeScannedPayloadText('\u00d0\u0178\u00d1\u20ac\u00d0\u00b8\u00d0\u00b2\u00d0\u00b5\u00d1\u201a', 'DATA_MATRIX'),
+    'Привет'
+  );
+  assert.equal(
+    normalizeScannedPayloadText('\u00d0\u0178\u00d1\u20ac\u00d0\u00b8\u00d0\u00b2\u00d0\u00b5\u00d1\u201a', 'AZTEC'),
+    'Привет'
+  );
+  assert.equal(normalizeScannedPayloadText('caf\u00e9', 'CODE_93'), 'caf\u00e9');
+
+  for (const lang of ['ru', 'en', 'fr', 'de', 'es', 'pt', 'it', 'zh', 'ko', 'ja'] as const) {
+    assert.ok(TRANSLATIONS[lang].barcodeErrDataMatrixLength.trim().length > 0);
+    assert.ok(TRANSLATIONS[lang].barcodeErrAztecLength.trim().length > 0);
   }
 });
 

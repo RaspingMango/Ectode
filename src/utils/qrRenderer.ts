@@ -6,6 +6,7 @@ import {
   getDownloadFileExtension,
   getJsBarcodeFormat,
   is1DBarcodeFormat,
+  is2DBwippFormat,
   validateBarcodePayload,
 } from './qrLogic';
 import {
@@ -23,7 +24,7 @@ import {
   sanitizeDownloadFileName,
   saveFileToDevice,
 } from './nativeFiles';
-import { buildPdf417SvgString, generatePdf417DataUrl } from './pdf417Renderer';
+import { Bwipp2dFormat, build2dSvgString, generate2dDataUrl } from './pdf417Renderer';
 
 export interface QrRenderOptions extends QrCustomStyle {
   width?: number;
@@ -120,12 +121,13 @@ export async function generateQrDataUrl(
 ): Promise<string> {
   const opts = { ...DEFAULT_QR_OPTIONS, ...options };
 
-  if (opts.codeFormat === 'PDF_417') {
-    const validation = validateBarcodePayload(text, 'PDF_417');
+  if (is2DBwippFormat(opts.codeFormat)) {
+    const fmt = opts.codeFormat as Bwipp2dFormat;
+    const validation = validateBarcodePayload(text, fmt);
     if (!validation.valid) {
-      throw new Error(`Invalid PDF_417 barcode payload: ${validation.errorKey}`);
+      throw new Error(`Invalid ${fmt} barcode payload: ${validation.errorKey}`);
     }
-    return generatePdf417DataUrl(validation.normalizedValue, opts);
+    return generate2dDataUrl(validation.normalizedValue, opts, fmt);
   }
 
   if (is1DBarcodeFormat(opts.codeFormat)) {
@@ -249,12 +251,13 @@ export async function generateQrSvg(
 ): Promise<string> {
   const opts = { ...DEFAULT_QR_OPTIONS, ...options };
 
-  if (opts.codeFormat === 'PDF_417') {
-    const validation = validateBarcodePayload(text, 'PDF_417');
+  if (is2DBwippFormat(opts.codeFormat)) {
+    const fmt = opts.codeFormat as Bwipp2dFormat;
+    const validation = validateBarcodePayload(text, fmt);
     if (!validation.valid) {
-      throw new Error(`Invalid PDF_417 barcode payload: ${validation.errorKey}`);
+      throw new Error(`Invalid ${fmt} barcode payload: ${validation.errorKey}`);
     }
-    return buildPdf417SvgString(validation.normalizedValue, opts);
+    return build2dSvgString(validation.normalizedValue, opts, fmt);
   }
 
   if (is1DBarcodeFormat(opts.codeFormat)) {
