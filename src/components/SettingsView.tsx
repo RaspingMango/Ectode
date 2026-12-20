@@ -33,6 +33,7 @@ import {
 import { isNativeLinkPlatform, openExternalUrl } from '../utils/nativeLinks';
 import { ThemeMode } from '../utils/theme';
 import { DownloadImageFormat, DOWNLOAD_IMAGE_FORMATS } from '../utils/qrLogic';
+import { parseBackupPayload, type CustomQrTemplate } from '../utils/customTemplates';
 import {
   isHapticSupportedPlatform,
   playTapSound,
@@ -63,7 +64,7 @@ interface SettingsViewProps {
   downloadFormat: DownloadImageFormat;
   onDownloadFormatChange: (format: DownloadImageFormat) => void;
   onExportBackup: () => void;
-  onImportBackup: (items: any[]) => void;
+  onImportBackup: (items: any[], customTemplates?: CustomQrTemplate[]) => void;
   onOpenAbout: () => void;
   onShowToast?: (message: string) => void;
 }
@@ -126,9 +127,10 @@ export function SettingsView({
     reader.onload = (evt) => {
       try {
         const parsed = JSON.parse(evt.target?.result as string);
-        if (Array.isArray(parsed)) {
+        const backup = parseBackupPayload(parsed);
+        if (backup) {
           setImportError(null);
-          onImportBackup(parsed);
+          onImportBackup(backup.items, backup.customTemplates);
         } else {
           setImportError(t.backupError);
         }
@@ -825,7 +827,7 @@ export function SettingsView({
             <Info className={`w-5 h-5 ${isDark ? 'text-[#a8f09b]' : 'text-[#2e6c31]'}`} />
             <div>
               <div className="text-xs font-bold">
-                Ectode • {t.appVersion} 1.6.1
+                Ectode • {t.appVersion} 1.7.0
               </div>
               <p className={`text-[10px] ${isDark ? 'text-[#8e918f]' : 'text-[#575a56]'}`}>
                 Offline First • Private

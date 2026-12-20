@@ -23,9 +23,10 @@ export type GeneratorTemplate =
   | 'barcode'
   | 'vcard'
   | 'phone'
-  | 'email';
+  | 'email'
+  | 'custom';
 
-export type QrFormatTemplate = Exclude<GeneratorTemplate, 'barcode'>;
+export type QrFormatTemplate = Exclude<GeneratorTemplate, 'barcode' | 'custom'>;
 
 export const QR_FORMAT_TEMPLATES: readonly QrFormatTemplate[] = [
   'text',
@@ -374,6 +375,9 @@ export interface GeneratorDirtyCheckState {
   borderColor?: string;
   centerStyle: QrCenterStyle;
   centerColor?: string;
+  customTemplateId?: string;
+  customFieldValues?: Record<string, string>;
+  customTemplateDefaults?: Record<string, string>;
 }
 
 function normHex(value: string | undefined, fallback: string): string {
@@ -474,6 +478,14 @@ export function computeGeneratorDirtyState(params: {
   }
   if (current.phoneNumber.trim().length > 0) return true;
   if (current.emailAddress.trim().length > 0) return true;
+  if (current.template === 'custom' && current.customFieldValues) {
+    const defaults = current.customTemplateDefaults ?? {};
+    for (const [key, val] of Object.entries(current.customFieldValues)) {
+      if ((val ?? '') !== (defaults[key] ?? '')) {
+        return true;
+      }
+    }
+  }
   if (current.titleManuallyEdited || current.folderManuallyEdited) return true;
   if (current.notes.trim().length > 0) return true;
   if (normHex(current.fgColor, '#000000') !== '#000000') return true;

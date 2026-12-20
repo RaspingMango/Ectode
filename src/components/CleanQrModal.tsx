@@ -24,6 +24,7 @@ import {
   Star,
   Barcode,
   Pencil,
+  Download,
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import {
@@ -53,7 +54,12 @@ import {
   getLocalizedFolderName,
 } from '../utils/i18n';
 import { ThemeMode } from '../utils/theme';
-import { FolderSelect } from './FolderSelect';
+import { FolderSelect, getFolderIconByName } from './FolderSelect';
+import {
+  CustomQrTemplate,
+  isSharedTemplatePayload,
+  parseSharedTemplate,
+} from '../utils/customTemplates';
 import { DownloadButton } from './DownloadButton';
 import {
   UrlInspectionResult,
@@ -93,6 +99,7 @@ interface CleanQrModalProps {
   defaultDownloadFormat?: DownloadImageFormat;
   onSaveToGallery: (item: Omit<StoredQrItem, 'id' | 'createdAt'>, existingId?: string) => void;
   onEditCode: (draft: CodeEditorDraft) => void;
+  onImportTemplate?: (template: CustomQrTemplate) => void;
   onShowToast?: (message: string) => void;
 }
 
@@ -110,6 +117,7 @@ export function CleanQrModal({
   defaultDownloadFormat = 'png',
   onSaveToGallery,
   onEditCode,
+  onImportTemplate,
   onShowToast,
 }: CleanQrModalProps) {
   const isDark = theme === 'dark';
@@ -806,6 +814,59 @@ export function CleanQrModal({
 
           {/* Scrollable Content */}
           <div className="p-5 sm:p-6 overflow-y-auto space-y-4">
+            {/* Shared Custom QR Template Import Banner */}
+            {onImportTemplate && isSharedTemplatePayload(rawContent) && (() => {
+              const sharedTpl = parseSharedTemplate(rawContent);
+              if (!sharedTpl) return null;
+              return (
+                <div
+                  className={`rounded-[24px] p-4 border flex items-center justify-between gap-3 ${
+                    isDark
+                      ? 'bg-[#244927]/45 border-[#a8f09b]/30 text-[#e3e2e6]'
+                      : 'bg-[#e8f5e9] border-[#2e6c31]/25 text-[#191c19]'
+                  }`}
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div
+                      className={`w-10 h-10 rounded-2xl flex items-center justify-center shrink-0 ${
+                        isDark ? 'bg-[#a8f09b]/20 text-[#a8f09b]' : 'bg-[#2e6c31]/15 text-[#2e6c31]'
+                      }`}
+                    >
+                      {getFolderIconByName(sharedTpl.icon, 'w-5 h-5')}
+                    </div>
+                    <div className="min-w-0">
+                      <div
+                        className={`text-[10px] font-bold uppercase tracking-wider ${
+                          isDark ? 'text-[#a8f09b]' : 'text-[#2e6c31]'
+                        }`}
+                      >
+                        {t.customTplScanBadge}
+                      </div>
+                      <div className="text-sm font-bold truncate">{sharedTpl.name}</div>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    data-testid="clean-modal-import-template-btn"
+                    onClick={() => {
+                      playTapSound();
+                      triggerHaptic(20);
+                      onImportTemplate(sharedTpl);
+                      onClose();
+                    }}
+                    className={`shrink-0 px-4 py-2.5 rounded-full text-xs font-bold flex items-center gap-1.5 transition-all active:scale-95 shadow-sm ${
+                      isDark
+                        ? 'bg-[#a8f09b] text-[#0b3810] hover:brightness-105'
+                        : 'bg-[#2e6c31] text-white hover:bg-[#255928]'
+                    }`}
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>{t.customTplScanImportBtn}</span>
+                  </button>
+                </div>
+              );
+            })()}
+
             {/* Pristine Reconstructed Code Card */}
             <div
               className={`flex flex-col items-center rounded-[24px] p-5 relative border ${

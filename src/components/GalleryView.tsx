@@ -24,6 +24,7 @@ import {
   isSquareCodeFormat,
   resolveSafeCodeFormat,
 } from '../utils/qrLogic';
+import { parseBackupPayload, type CustomQrTemplate } from '../utils/customTemplates';
 import { generateQrDataUrl } from '../utils/qrRenderer';
 import { getQrStyleCacheKey } from '../utils/qrStyle';
 import { playTapSound, triggerHaptic } from '../utils/audio';
@@ -53,7 +54,7 @@ interface GalleryViewProps {
   onDeleteFolder: (folderId: string) => void;
   onReorderFolders: (fromIndex: number, toIndex: number) => void;
   onExportBackup: () => void;
-  onImportBackup: (items: StoredQrItem[]) => void;
+  onImportBackup: (items: StoredQrItem[], customTemplates?: CustomQrTemplate[]) => void;
   onNavigateToScan: () => void;
   onNavigateToCreate: () => void;
 }
@@ -165,9 +166,10 @@ export function GalleryView({
     reader.onload = (evt) => {
       try {
         const parsed = JSON.parse(evt.target?.result as string);
-        if (Array.isArray(parsed)) {
+        const backup = parseBackupPayload(parsed);
+        if (backup) {
           setImportError(null);
-          onImportBackup(parsed);
+          onImportBackup(backup.items, backup.customTemplates);
         } else {
           setImportError(t.backupError);
         }

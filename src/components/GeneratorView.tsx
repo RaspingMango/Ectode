@@ -29,6 +29,10 @@ import {
   SlidersHorizontal,
   ChevronDown,
   RotateCcw,
+  Plus,
+  Share2,
+  Trash2,
+  CopyPlus,
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import {
@@ -46,8 +50,10 @@ import {
   is1DBarcodeFormat,
   is2DBwippFormat,
   isSquareCodeFormat,
+  parseQrContent,
   suggestFolderForType,
   supportsBarcodeValueText,
+  supportsCustomTemplates,
   validateBarcodePayload,
 } from '../utils/qrLogic';
 import {
@@ -64,10 +70,20 @@ import { playTapSound, triggerHaptic } from '../utils/audio';
 import { isTurnstileSupportedPlatform } from '../utils/brightness';
 import { Language, TRANSLATIONS, getLocalizedFolderName } from '../utils/i18n';
 import { ThemeMode } from '../utils/theme';
-import { FolderSelect } from './FolderSelect';
+import { FolderSelect, getFolderIconByName } from './FolderSelect';
 import { CodeColorPicker } from './CodeColorPicker';
 import { DownloadButton } from './DownloadButton';
 import { WifiAuthSelect } from './WifiAuthSelect';
+import { CustomSelect } from './CustomSelect';
+import { CustomTemplateModal } from './CustomTemplateModal';
+import { ManageTemplatesModal } from './ManageTemplatesModal';
+import { ShareTemplateModal } from './ShareTemplateModal';
+import {
+  CustomQrTemplate,
+  buildInitialFieldValues,
+  duplicateCustomTemplate,
+  renderCustomTemplate,
+} from '../utils/customTemplates';
 import { ColorHexInput, CompactToggle, QrStyleCustomizer } from './QrStyleCustomizer';
 import {
   DEFAULT_GRADIENT_COLOR,
@@ -84,16 +100,23 @@ import {
   computeResizedPreviewHeight,
   loadPreviewPanelHeight,
   savePreviewPanelHeight,
+  shouldPromptDeleteWarning,
 } from '../utils/storage';
 
 interface GeneratorViewProps {
   folders: Folder[];
+  customTemplates?: CustomQrTemplate[];
+  initialCustomTemplateId?: string | null;
   lang?: Language;
   theme?: ThemeMode;
   defaultDownloadFormat?: DownloadImageFormat;
+  showWarnings?: boolean;
   editDraft?: CodeEditorDraft | null;
   onCancelEdit?: () => void;
   onSaveToGallery: (item: Omit<StoredQrItem, 'id' | 'createdAt'>, existingId?: string) => void;
+  onSaveCustomTemplate?: (template: CustomQrTemplate) => void;
+  onDeleteCustomTemplate?: (id: string) => void;
+  onReorderCustomTemplates?: (fromIndex: number, toIndex: number) => void;
   onOpenGallery: () => void;
   onDirtyChange?: (dirty: boolean) => void;
   onRegisterSaveHandler?: (handler: (() => boolean) | null) => void;
@@ -102,12 +125,18 @@ interface GeneratorViewProps {
 
 export function GeneratorView({
   folders,
+  customTemplates = [],
+  initialCustomTemplateId = null,
   lang = 'ru',
   theme = 'dark',
   defaultDownloadFormat = 'png',
+  showWarnings = true,
   editDraft = null,
   onCancelEdit,
   onSaveToGallery,
+  onSaveCustomTemplate,
+  onDeleteCustomTemplate,
+  onReorderCustomTemplates,
   onOpenGallery,
   onDirtyChange,
   onRegisterSaveHandler,
@@ -117,10 +146,35 @@ export function GeneratorView({
   const t = TRANSLATIONS[lang];
   const isEditMode = Boolean(editDraft);
 
-  const [template, setTemplate] = useState<GeneratorTemplate>(editDraft?.template ?? 'text');
-  const [lastQrTemplate, setLastQrTemplate] = useState<QrFormatTemplate>(
-    editDraft && editDraft.template !== 'barcode' ? editDraft.template : 'text'
+  const initialCustomTpl = !editDraft && initialCustomTemplateId
+    ? customTemplates.find((tpl) => tpl.id === initialCustomTemplateId) ?? null
+    : null;
+
+  const [template, setTemplate] = useState<GeneratorTemplate>(
+    editDraft?.template ?? (initialCustomTpl ? 'custom' : 'text')
   );
+  const [lastQrTemplate, setLastQrTemplate] = useState<Exclude<GeneratorTemplate, 'barcode'>>(
+    editDraft && editDraft.template !== 'barcode'
+      ? editDraft.template
+      : initialCustomTpl
+        ? 'custom'
+        : 'text'
+  );
+  const [selectedCustomTemplateId, setSelectedCustomTemplateId] = useState<string | null>(
+    initialCustomTpl?.id ?? null
+  );
+  const [lastCustomTemplateId, setLastCustomTemplateId] = useState<string | null>(
+    initialCustomTpl?.id ?? null
+  );
+  const [customFieldValues, setCustomFieldValues] = useState<Record<string, string>>(() =>
+    initialCustomTpl ? buildInitialFieldValues(initialCustomTpl) : {}
+  );
+  const [customCodeFormat, setCustomCodeFormat] = useState<CodeFormat>('QR_CODE');
+  const [templateModalOpen, setTemplateModalOpen] = useState(false);
+  const [manageTemplatesOpen, setManageTemplatesOpen] = useState(false);
+  const [editingCustomTemplate, setEditingCustomTemplate] = useState<CustomQrTemplate | null>(null);
+  const [shareTemplateTarget, setShareTemplateTarget] = useState<CustomQrTemplate | null>(null);
+  const [deleteTemplateTarget, setDeleteTemplateTarget] = useState<CustomQrTemplate | null>(null);
 
   // Form Fields
   const [textContent, setTextContent] = useState(editDraft?.textContent ?? '');
@@ -257,17 +311,82 @@ export function GeneratorView({
     window.addEventListener('pointercancel', finishDrag);
   };
 
-  const activeCodeFormat: CodeFormat = template === 'barcode' ? barcodeFormat : 'QR_CODE';
+  const activeCustomTemplate = useMemo(
+    () =>
+      selectedCustomTemplateId
+        ? customTemplates.find((tpl) => tpl.id === selectedCustomTemplateId) ?? null
+        : null,
+    [customTemplates, selectedCustomTemplateId]
+  );
+
+  useEffect(() => {
+    if (template === 'custom' && !activeCustomTemplate) {
+      if (is2DBwippFormat(customCodeFormat)) {
+        setBarcodeFormat(customCodeFormat);
+        setTemplate('barcode');
+      } else {
+        setTemplate('text');
+        setLastQrTemplate('text');
+      }
+      setSelectedCustomTemplateId(null);
+    }
+  }, [template, activeCustomTemplate, customCodeFormat]);
+
+  useEffect(() => {
+    if (!deleteTemplateTarget) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setDeleteTemplateTarget(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [deleteTemplateTarget]);
+
+  const customTemplateDefaults = useMemo(
+    () => (activeCustomTemplate ? buildInitialFieldValues(activeCustomTemplate) : undefined),
+    [activeCustomTemplate]
+  );
+
+  const renderedCustom = useMemo(
+    () =>
+      template === 'custom' && activeCustomTemplate
+        ? renderCustomTemplate(activeCustomTemplate, customFieldValues)
+        : null,
+    [template, activeCustomTemplate, customFieldValues]
+  );
+
+  const missingRequiredLabels = useMemo(() => {
+    if (!activeCustomTemplate || !renderedCustom || renderedCustom.missingRequired.length === 0) {
+      return [];
+    }
+    return renderedCustom.missingRequired.map((key) => {
+      const cfg = activeCustomTemplate.fields.find((f) => f.key === key);
+      return cfg?.label || key;
+    });
+  }, [activeCustomTemplate, renderedCustom]);
+
+  const activeCodeFormat: CodeFormat =
+    template === 'barcode'
+      ? barcodeFormat
+      : template === 'custom'
+        ? customCodeFormat
+        : 'QR_CODE';
   const isBarcodeMode = is1DBarcodeFormat(activeCodeFormat);
+  const is2dBwippMode = is2DBwippFormat(activeCodeFormat);
   const isWidePreview = !isSquareCodeFormat(activeCodeFormat);
   const hasBarcodeTextOption = supportsBarcodeValueText(activeCodeFormat);
+
+  const activeBarcodeInput =
+    template === 'custom' ? (renderedCustom?.output ?? '') : barcodeValue;
 
   const barcodeValidation = useMemo<BarcodeValidationResult>(() => {
     if (!isBarcodeMode) {
       return { valid: true, normalizedValue: '' };
     }
-    return validateBarcodePayload(barcodeValue, barcodeFormat);
-  }, [isBarcodeMode, barcodeValue, barcodeFormat]);
+    return validateBarcodePayload(activeBarcodeInput, activeCodeFormat);
+  }, [isBarcodeMode, activeBarcodeInput, activeCodeFormat]);
 
   const barcodeErrorText = useMemo(() => {
     if (!isBarcodeMode || barcodeValidation.valid) return null;
@@ -299,7 +418,7 @@ export function GeneratorView({
       case 'text':
         return textContent.trim() || t.genDefaultTextHello;
       case 'url':
-        return urlContent.trim() || 'https://google.com';
+        return urlContent.replace(/[\r\n]+/g, '').trim() || 'https://google.com';
       case 'wifi':
         return buildWifiQrString(
           wifiSsid.trim() || 'MyNetwork',
@@ -324,11 +443,16 @@ export function GeneratorView({
         return `tel:${phoneNumber.replace(/\s+/g, '')}`;
       case 'email':
         return `mailto:${emailAddress.trim()}`;
+      case 'custom':
+        return isBarcodeMode
+          ? (renderedCustom?.output ?? '')
+          : (renderedCustom?.output || activeCustomTemplate?.name || 'Ectode QR');
       default:
         return textContent.trim() || 'Ectode QR';
     }
   }, [
     template,
+    isBarcodeMode,
     textContent,
     urlContent,
     wifiSsid,
@@ -348,6 +472,8 @@ export function GeneratorView({
     vcardOrg,
     phoneNumber,
     emailAddress,
+    renderedCustom,
+    activeCustomTemplate,
     t.genDefaultTextHello,
     t.genDefaultVcardName,
   ]);
@@ -386,10 +512,21 @@ export function GeneratorView({
     } else if (template === 'email') {
       type = 'email';
       defaultTitle = emailAddress ? `Email: ${emailAddress}` : 'Email';
+    } else if (template === 'custom' && activeCustomTemplate && renderedCustom) {
+      type = parseQrContent(renderedCustom.output, activeCodeFormat).type;
+      defaultTitle = renderedCustom.title;
     }
 
     if (!folderManuallyEdited) {
-      setSelectedFolderId(suggestFolderForType(type));
+      if (
+        template === 'custom' &&
+        activeCustomTemplate?.defaultFolderId &&
+        folders.some((f) => f.id === activeCustomTemplate.defaultFolderId)
+      ) {
+        setSelectedFolderId(activeCustomTemplate.defaultFolderId);
+      } else {
+        setSelectedFolderId(suggestFolderForType(type));
+      }
     }
     if (!titleManuallyEdited) {
       setCustomTitle(defaultTitle);
@@ -407,6 +544,9 @@ export function GeneratorView({
     emailAddress,
     urlContent,
     textContent,
+    activeCustomTemplate,
+    renderedCustom,
+    folders,
     titleManuallyEdited,
     folderManuallyEdited,
     t.genAutoTitleLoyaltyEmpty,
@@ -482,16 +622,23 @@ export function GeneratorView({
       .catch(() => setPreviewDataUrl(''));
   }, [rawQrString, activeQrStyle, activeCodeFormat, isBarcodeMode, barcodeValidation.valid]);
 
+  const isBuiltInBarcodeSample = (value: string) =>
+    BARCODE_FORMATS.some((other) => getSampleBarcodeValue(other) === value.trim());
+
   const handleSelectBarcodeFormat = (fmt: CodeFormat) => {
     playTapSound();
-    const isCurrentSample = BARCODE_FORMATS.some((other) => getSampleBarcodeValue(other) === barcodeValue.trim());
+    const isCurrentSample = isBuiltInBarcodeSample(barcodeValue);
     setBarcodeFormat(fmt);
-    if (!barcodeValue.trim() || isCurrentSample || !validateBarcodePayload(barcodeValue, fmt).valid) {
+    if (template === 'text' && textContent.trim().length > 0) {
+      setBarcodeValue(textContent);
+    } else if (!barcodeValue.trim() || isCurrentSample) {
       setBarcodeValue(getSampleBarcodeValue(fmt));
     }
   };
 
-  const canGenerate = !isBarcodeMode || barcodeValidation.valid;
+  const hasMissingCustomRequired =
+    template === 'custom' && activeCustomTemplate !== null && missingRequiredLabels.length > 0;
+  const canGenerate = (!isBarcodeMode || barcodeValidation.valid) && !hasMissingCustomRequired;
 
   const hasUnsavedChanges = useMemo(
     () =>
@@ -534,6 +681,9 @@ export function GeneratorView({
           borderColor,
           centerStyle,
           centerColor,
+          customTemplateId: selectedCustomTemplateId ?? undefined,
+          customFieldValues,
+          customTemplateDefaults,
         },
         editDraft,
         defaultBarcodeSample: getSampleBarcodeValue('CODE_128'),
@@ -577,6 +727,9 @@ export function GeneratorView({
       borderColor,
       centerStyle,
       centerColor,
+      selectedCustomTemplateId,
+      customFieldValues,
+      customTemplateDefaults,
       editDraft,
       savedSuccess,
     ]
@@ -594,7 +747,9 @@ export function GeneratorView({
 
   const persistCurrentCode = (): boolean => {
     if (!canGenerate) {
-      if (barcodeErrorText) {
+      if (hasMissingCustomRequired) {
+        onShowToast?.(`${t.customTplRequiredMissing} ${missingRequiredLabels.join(', ')}`);
+      } else if (barcodeErrorText) {
         onShowToast?.(barcodeErrorText);
       }
       return false;
@@ -616,6 +771,9 @@ export function GeneratorView({
     if (template === 'vcard') dataType = 'vcard';
     if (template === 'phone') dataType = 'phone';
     if (template === 'email') dataType = 'email';
+    if (template === 'custom') {
+      dataType = parseQrContent(rawQrString, activeCodeFormat).type;
+    }
 
     onSaveToGallery(
       {
@@ -731,6 +889,99 @@ export function GeneratorView({
     icon: qrFormatConfig[id].icon,
   }));
 
+  const activateCustomTemplate = (tpl: CustomQrTemplate) => {
+    const targetFmt = is2DBwippFormat(activeCodeFormat) ? activeCodeFormat : 'QR_CODE';
+    setSelectedCustomTemplateId(tpl.id);
+    setLastCustomTemplateId(tpl.id);
+    setCustomFieldValues(buildInitialFieldValues(tpl));
+    setTitleManuallyEdited(false);
+    setFolderManuallyEdited(false);
+    setCustomCodeFormat(targetFmt);
+    if (targetFmt === 'QR_CODE') {
+      setLastQrTemplate('custom');
+    }
+    setTemplate('custom');
+  };
+
+  const exitCustomTemplateMode = () => {
+    setSelectedCustomTemplateId(null);
+    setLastCustomTemplateId(null);
+    if (is2DBwippFormat(customCodeFormat)) {
+      setBarcodeFormat(customCodeFormat);
+      setTemplate('barcode');
+    } else {
+      setLastQrTemplate('text');
+      setTemplate('text');
+    }
+  };
+
+  const customTemplateChips = (
+    <>
+      {customTemplates.map((tpl) => {
+        const isCustomSelected = template === 'custom' && selectedCustomTemplateId === tpl.id;
+        return (
+          <button
+            key={tpl.id}
+            type="button"
+            data-testid={`qr-format-chip-custom-${tpl.id}`}
+            onClick={() => {
+              playTapSound();
+              activateCustomTemplate(tpl);
+            }}
+            className={`px-3 py-1.5 rounded-full text-xs font-bold transition-all flex items-center gap-1.5 max-w-full ${
+              isCustomSelected
+                ? isDark
+                  ? 'bg-[#a8f09b] text-[#0b3810] shadow-sm'
+                  : 'bg-[#2e6c31] text-white shadow-sm'
+                : 'bg-[#282a2f] text-[#c4c7c5] hover:bg-[#33353a]'
+            }`}
+          >
+            {getFolderIconByName(tpl.icon, 'w-3.5 h-3.5 shrink-0')}
+            <span className="truncate max-w-[140px]">{tpl.name}</span>
+          </button>
+        );
+      })}
+
+      {customTemplates.length === 0 ? (
+        <button
+          type="button"
+          data-testid="qr-format-chip-custom-add"
+          onClick={() => {
+            playTapSound();
+            setEditingCustomTemplate(null);
+            setTemplateModalOpen(true);
+          }}
+          className={`px-3 py-1.5 rounded-full text-xs font-bold transition-all flex items-center gap-1.5 border border-dashed active:scale-95 ${
+            isDark
+              ? 'border-[#a8f09b]/45 text-[#a8f09b] bg-[#244927]/35 hover:bg-[#244927]/60'
+              : 'border-[#2e6c31]/45 text-[#2e6c31] bg-[#e8f5e9]/70 hover:bg-[#d7eed9]'
+          }`}
+        >
+          <Plus className="w-3.5 h-3.5 shrink-0" />
+          <span>{t.customTemplateAddBtn}</span>
+        </button>
+      ) : (
+        <button
+          type="button"
+          data-testid="qr-format-chip-custom-manage"
+          title={t.customTplManageTitle}
+          aria-label={t.customTplManageTitle}
+          onClick={() => {
+            playTapSound();
+            setManageTemplatesOpen(true);
+          }}
+          className={`w-[30px] h-[30px] rounded-full transition-all flex items-center justify-center shrink-0 border active:scale-95 ${
+            isDark
+              ? 'border-[#a8f09b]/35 text-[#a8f09b] bg-[#244927]/50 hover:bg-[#2f5c33]'
+              : 'border-[#2e6c31]/30 text-[#2e6c31] bg-[#e8f5e9] hover:bg-[#d7eed9]'
+          }`}
+        >
+          <Pencil className="w-3.5 h-3.5 shrink-0" />
+        </button>
+      )}
+    </>
+  );
+
   return (
     <div className="flex flex-col h-full w-full max-w-4xl mx-auto px-4 py-2 space-y-4">
       {/* Edit Mode Header Bar */}
@@ -793,7 +1044,35 @@ export function GeneratorView({
               onClick={() => {
                 if (stdItem.id === 'QR_CODE') {
                   playTapSound();
-                  setTemplate(lastQrTemplate);
+                  setCustomCodeFormat('QR_CODE');
+                  if (
+                    template === 'barcode' &&
+                    barcodeValue.trim().length > 0 &&
+                    !isBuiltInBarcodeSample(barcodeValue)
+                  ) {
+                    setTextContent(barcodeValue);
+                  }
+                  if (template === 'custom' && activeCustomTemplate) {
+                    setLastQrTemplate('custom');
+                    setTemplate('custom');
+                  } else if (
+                    lastQrTemplate === 'custom' &&
+                    lastCustomTemplateId &&
+                    customTemplates.some((tpl) => tpl.id === lastCustomTemplateId)
+                  ) {
+                    setSelectedCustomTemplateId(lastCustomTemplateId);
+                    setTemplate('custom');
+                  } else {
+                    setTemplate(lastQrTemplate === 'custom' ? 'text' : lastQrTemplate);
+                  }
+                } else if (is2DBwippFormat(stdItem.id)) {
+                  handleSelectBarcodeFormat(stdItem.id);
+                  if (template === 'custom' && activeCustomTemplate) {
+                    setCustomCodeFormat(stdItem.id);
+                    setTemplate('custom');
+                  } else {
+                    setTemplate('barcode');
+                  }
                 } else {
                   setTemplate('barcode');
                   handleSelectBarcodeFormat(stdItem.id);
@@ -854,6 +1133,39 @@ export function GeneratorView({
                     </button>
                   );
                 })}
+
+                {customTemplateChips}
+              </div>
+            </div>
+          )}
+
+          {is2dBwippMode && (
+            <div data-testid="twod-format-selector">
+              <label className="text-xs font-semibold text-[#c4c7c5] block mb-2">
+                {t.customTplFormatSelectLabel}
+              </label>
+              <div className="flex flex-wrap gap-1.5">
+                <button
+                  type="button"
+                  data-testid="twod-format-chip-text"
+                  onClick={() => {
+                    playTapSound();
+                    setBarcodeFormat(activeCodeFormat);
+                    setTemplate('barcode');
+                  }}
+                  className={`px-3 py-1.5 rounded-full text-xs font-bold transition-all flex items-center gap-1.5 ${
+                    template === 'barcode'
+                      ? isDark
+                        ? 'bg-[#a8f09b] text-[#0b3810] shadow-sm'
+                        : 'bg-[#2e6c31] text-white shadow-sm'
+                      : 'bg-[#282a2f] text-[#c4c7c5] hover:bg-[#33353a]'
+                  }`}
+                >
+                  <Type className="w-3.5 h-3.5 shrink-0" />
+                  <span>{t.templateText}</span>
+                </button>
+
+                {customTemplateChips}
               </div>
             </div>
           )}
@@ -865,10 +1177,13 @@ export function GeneratorView({
               </label>
               <textarea
                 rows={4}
+                data-testid="qr-text-input"
                 value={textContent}
                 onChange={(e) => setTextContent(e.target.value)}
                 placeholder={t.enterTextPlaceholder}
-                className="w-full px-4 py-3 rounded-2xl bg-[#282a2f] text-sm text-[#e3e2e6] placeholder:text-[#8e918f] focus:outline-none focus:ring-2 focus:ring-[#a8f09b] resize-none border-none"
+                className={`w-full px-4 py-3 rounded-2xl bg-[#282a2f] text-sm text-[#e3e2e6] placeholder:text-[#8e918f] focus:outline-none focus:ring-2 resize-y min-h-[96px] border-none ${
+                  isDark ? 'focus:ring-[#a8f09b]' : 'focus:ring-[#2e6c31]'
+                }`}
               />
             </div>
           )}
@@ -878,12 +1193,16 @@ export function GeneratorView({
               <label className="text-xs font-semibold text-[#c4c7c5] block mb-1.5">
                 {t.enterUrlLabel}
               </label>
-              <input
-                type="url"
+              <textarea
+                rows={2}
+                inputMode="url"
+                data-testid="qr-url-input"
                 value={urlContent}
-                onChange={(e) => setUrlContent(e.target.value)}
+                onChange={(e) => setUrlContent(e.target.value.replace(/[\r\n]+/g, ''))}
                 placeholder="https://example.com"
-                className="w-full px-4 py-3 rounded-2xl bg-[#282a2f] text-sm text-[#e3e2e6] placeholder:text-[#8e918f] focus:outline-none focus:ring-2 focus:ring-[#a8f09b] border-none"
+                className={`w-full px-4 py-3 rounded-2xl bg-[#282a2f] text-sm text-[#e3e2e6] placeholder:text-[#8e918f] focus:outline-none focus:ring-2 resize-y min-h-[52px] break-all border-none ${
+                  isDark ? 'focus:ring-[#a8f09b]' : 'focus:ring-[#2e6c31]'
+                }`}
               />
             </div>
           )}
@@ -1042,6 +1361,7 @@ export function GeneratorView({
                 {is2DBwippFormat(barcodeFormat) ? (
                   <textarea
                     rows={3}
+                    data-testid="barcode-value-input"
                     value={barcodeValue}
                     onChange={(e) => setBarcodeValue(e.target.value)}
                     placeholder={getSampleBarcodeValue(barcodeFormat)}
@@ -1050,6 +1370,7 @@ export function GeneratorView({
                 ) : (
                   <input
                     type="text"
+                    data-testid="barcode-value-input"
                     value={barcodeValue}
                     onChange={(e) => setBarcodeValue(e.target.value)}
                     placeholder={getSampleBarcodeValue(barcodeFormat)}
@@ -1157,6 +1478,234 @@ export function GeneratorView({
                 placeholder="name@example.com"
                 className="w-full px-4 py-3 rounded-2xl bg-[#282a2f] text-sm text-[#e3e2e6] placeholder:text-[#8e918f] focus:outline-none focus:ring-2 focus:ring-[#a8f09b] border-none"
               />
+            </div>
+          )}
+
+          {template === 'custom' && activeCustomTemplate && (
+            <div className="space-y-3.5" data-testid="custom-tpl-form">
+              {/* Template Toolbar */}
+              <div
+                className={`flex items-center justify-between gap-2 px-3 py-2.5 rounded-2xl border ${
+                  isDark
+                    ? 'bg-[#1a1b1f] border-white/[0.06]'
+                    : 'bg-[#f4f6f2] border-black/[0.06]'
+                }`}
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div
+                    className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${
+                      isDark ? 'bg-[#244927] text-[#a8f09b]' : 'bg-[#e8f5e9] text-[#2e6c31]'
+                    }`}
+                  >
+                    {getFolderIconByName(activeCustomTemplate.icon, 'w-4 h-4')}
+                  </div>
+                  <span className="text-xs font-bold text-[#e3e2e6] truncate">
+                    {activeCustomTemplate.name}
+                  </span>
+                </div>
+
+                <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    data-testid="custom-tpl-edit-btn"
+                    title={t.customTemplateEditBtn}
+                    aria-label={t.customTemplateEditBtn}
+                    onClick={() => {
+                      playTapSound();
+                      setEditingCustomTemplate(activeCustomTemplate);
+                      setTemplateModalOpen(true);
+                    }}
+                    className="w-8 h-8 rounded-xl bg-[#282a2f] hover:bg-[#33353a] text-[#c4c7c5] flex items-center justify-center transition-colors active:scale-95"
+                  >
+                    <Pencil className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="custom-tpl-duplicate-btn"
+                    title={t.customTemplateDuplicateBtn}
+                    aria-label={t.customTemplateDuplicateBtn}
+                    onClick={() => {
+                      playTapSound();
+                      const copy = duplicateCustomTemplate(activeCustomTemplate);
+                      onSaveCustomTemplate?.(copy);
+                      activateCustomTemplate(copy);
+                    }}
+                    className="w-8 h-8 rounded-xl bg-[#282a2f] hover:bg-[#33353a] text-[#c4c7c5] flex items-center justify-center transition-colors active:scale-95"
+                  >
+                    <CopyPlus className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="custom-tpl-share-btn"
+                    title={t.customTemplateShareBtn}
+                    aria-label={t.customTemplateShareBtn}
+                    onClick={() => {
+                      playTapSound();
+                      setShareTemplateTarget(activeCustomTemplate);
+                    }}
+                    className="w-8 h-8 rounded-xl bg-[#282a2f] hover:bg-[#33353a] text-[#c4c7c5] flex items-center justify-center transition-colors active:scale-95"
+                  >
+                    <Share2 className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="custom-tpl-delete-btn"
+                    title={t.customTemplateDeleteBtn}
+                    aria-label={t.customTemplateDeleteBtn}
+                    onClick={() => {
+                      playTapSound();
+                      if (!shouldPromptDeleteWarning(showWarnings)) {
+                        onDeleteCustomTemplate?.(activeCustomTemplate.id);
+                        exitCustomTemplateMode();
+                      } else {
+                        setDeleteTemplateTarget(activeCustomTemplate);
+                      }
+                    }}
+                    className={`w-8 h-8 rounded-xl flex items-center justify-center transition-colors active:scale-95 ${
+                      isDark
+                        ? 'bg-[#371e1d] hover:bg-[#4c2827] text-[#ffb4ab]'
+                        : 'bg-[#fde8e8] hover:bg-[#fbd5d5] text-[#b3261e]'
+                    }`}
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+
+              {/* Dynamic Fields */}
+              {activeCustomTemplate.fields.map((field) => {
+                const val = Object.prototype.hasOwnProperty.call(customFieldValues, field.key)
+                  ? customFieldValues[field.key]
+                  : (field.defaultValue ?? '');
+                const inputId = `custom-field-${activeCustomTemplate.id}-${field.key}`;
+                const updateVal = (next: string) => {
+                  setCustomFieldValues((prev) => ({ ...prev, [field.key]: next }));
+                };
+
+                return (
+                  <div key={field.key}>
+                    <label
+                      htmlFor={inputId}
+                      className="flex items-center gap-1 mb-1 text-xs font-semibold text-[#c4c7c5]"
+                    >
+                      <span className="truncate">{field.label || field.key}</span>
+                      {field.required && (
+                        <span
+                          className={`shrink-0 font-bold leading-none ${
+                            isDark ? 'text-[#ffb4ab]' : 'text-[#b3261e]'
+                          }`}
+                          title={t.customTplFieldRequiredLabel}
+                          aria-label={t.customTplFieldRequiredLabel}
+                        >
+                          *
+                        </span>
+                      )}
+                    </label>
+
+                    {field.type === 'textarea' ? (
+                      <textarea
+                        id={inputId}
+                        data-testid={`custom-tpl-input-${field.key}`}
+                        rows={3}
+                        value={val}
+                        onChange={(e) => updateVal(e.target.value)}
+                        placeholder={field.placeholder || ''}
+                        className={`w-full px-4 py-2.5 rounded-2xl bg-[#282a2f] text-sm text-[#e3e2e6] placeholder:text-[#8e918f] focus:outline-none focus:ring-2 resize-none border-none ${
+                          isDark ? 'focus:ring-[#a8f09b]' : 'focus:ring-[#2e6c31]'
+                        }`}
+                      />
+                    ) : field.type === 'select' ? (
+                      <CustomSelect
+                        id={inputId}
+                        testId={`custom-tpl-input-${field.key}`}
+                        value={val}
+                        ariaLabel={field.label || field.key}
+                        placeholder={t.customTplSelectPlaceholder}
+                        theme={theme}
+                        size="md"
+                        options={[
+                          ...(field.required
+                            ? []
+                            : [{ value: '', label: t.customTplSelectPlaceholder }]),
+                          ...(field.options ?? []).map((opt) => ({
+                            value: opt,
+                            label: opt,
+                          })),
+                        ]}
+                        onChange={(nextVal) => updateVal(nextVal)}
+                      />
+                    ) : (
+                      <input
+                        id={inputId}
+                        data-testid={`custom-tpl-input-${field.key}`}
+                        type={field.type === 'number' ? 'text' : field.type}
+                        inputMode={field.type === 'number' ? 'decimal' : undefined}
+                        value={val}
+                        onChange={(e) => updateVal(e.target.value)}
+                        placeholder={field.placeholder || ''}
+                        className={`w-full px-4 py-2.5 rounded-2xl bg-[#282a2f] text-sm text-[#e3e2e6] placeholder:text-[#8e918f] focus:outline-none focus:ring-2 border-none ${
+                          isDark ? 'focus:ring-[#a8f09b]' : 'focus:ring-[#2e6c31]'
+                        }`}
+                      />
+                    )}
+                  </div>
+                );
+              })}
+
+              {/* Missing Required Warning */}
+              {missingRequiredLabels.length > 0 && (
+                <div
+                  data-testid="custom-tpl-missing-warning"
+                  className={`p-3 rounded-2xl text-xs flex items-center gap-2 border ${
+                    isDark
+                      ? 'bg-[#371e1d] text-[#ffdad6] border-[#ffb4ab]/20'
+                      : 'bg-[#fde8e8] text-[#690005] border-[#b3261e]/20'
+                  }`}
+                >
+                  <AlertCircle className={`w-4 h-4 shrink-0 ${isDark ? 'text-[#ffb4ab]' : 'text-[#b3261e]'}`} />
+                  <span>
+                    {t.customTplRequiredMissing} {missingRequiredLabels.join(', ')}
+                  </span>
+                </div>
+              )}
+
+              {/* 2D Format Validation Warning (e.g. length limit exceeded) */}
+              {isBarcodeMode && barcodeErrorText && missingRequiredLabels.length === 0 && (
+                <div
+                  data-testid="custom-tpl-barcode-warning"
+                  className={`p-3 rounded-2xl text-xs flex items-center gap-2 border ${
+                    isDark
+                      ? 'bg-[#371e1d] text-[#ffdad6] border-[#ffb4ab]/20'
+                      : 'bg-[#fde8e8] text-[#690005] border-[#b3261e]/20'
+                  }`}
+                >
+                  <AlertCircle className={`w-4 h-4 shrink-0 ${isDark ? 'text-[#ffb4ab]' : 'text-[#b3261e]'}`} />
+                  <span>{barcodeErrorText}</span>
+                </div>
+              )}
+
+              {/* Read-only Rendered Output Preview */}
+              {renderedCustom && (
+                <div
+                  className={`p-3 rounded-2xl border space-y-1 ${
+                    isDark
+                      ? 'bg-[#1a1b1f] border-white/[0.06]'
+                      : 'bg-[#f4f6f2] border-black/[0.06]'
+                  }`}
+                >
+                  <div className="text-[11px] font-semibold text-[#8e918f]">
+                    {t.customTplRenderedPreviewLabel}
+                  </div>
+                  <div
+                    data-testid="custom-tpl-rendered-output"
+                    className={`text-xs font-mono break-all select-all leading-relaxed ${
+                      isDark ? 'text-[#a8f09b]' : 'text-[#2e6c31]'
+                    }`}
+                  >
+                    {renderedCustom.output || '—'}
+                  </div>
+                </div>
+              )}
             </div>
           )}
 
@@ -1657,6 +2206,147 @@ export function GeneratorView({
           folderName={getLocalizedFolderName(selectedFolderId, folders.find((f) => f.id === selectedFolderId)?.name || '', lang)}
           lang={lang}
         />
+      )}
+
+      <CustomTemplateModal
+        isOpen={templateModalOpen}
+        onClose={() => {
+          setTemplateModalOpen(false);
+          setEditingCustomTemplate(null);
+        }}
+        existingTemplate={editingCustomTemplate}
+        folders={folders}
+        lang={lang}
+        theme={theme}
+        onSave={(savedTpl) => {
+          onSaveCustomTemplate?.(savedTpl);
+          activateCustomTemplate(savedTpl);
+          setTemplateModalOpen(false);
+          setEditingCustomTemplate(null);
+        }}
+      />
+
+      <ShareTemplateModal
+        template={shareTemplateTarget}
+        onClose={() => setShareTemplateTarget(null)}
+        lang={lang}
+        theme={theme}
+        onShowToast={onShowToast}
+      />
+
+      <ManageTemplatesModal
+        isOpen={manageTemplatesOpen && customTemplates.length > 0}
+        templates={customTemplates}
+        selectedTemplateId={template === 'custom' ? selectedCustomTemplateId : null}
+        showWarnings={showWarnings}
+        lang={lang}
+        theme={theme}
+        onClose={() => setManageTemplatesOpen(false)}
+        onSelectTemplate={(tpl) => {
+          activateCustomTemplate(tpl);
+        }}
+        onOpenCreateTemplate={() => {
+          setEditingCustomTemplate(null);
+          setTemplateModalOpen(true);
+        }}
+        onEditTemplate={(tpl) => {
+          setEditingCustomTemplate(tpl);
+          setTemplateModalOpen(true);
+        }}
+        onDuplicateTemplate={(tpl) => {
+          const copy = duplicateCustomTemplate(tpl);
+          onSaveCustomTemplate?.(copy);
+        }}
+        onShareTemplate={(tpl) => {
+          setShareTemplateTarget(tpl);
+        }}
+        onDeleteTemplate={(deletedId) => {
+          onDeleteCustomTemplate?.(deletedId);
+          if (selectedCustomTemplateId === deletedId) {
+            exitCustomTemplateMode();
+          }
+          if (customTemplates.length <= 1) {
+            setManageTemplatesOpen(false);
+          }
+        }}
+        onReorderTemplates={(fromIndex, toIndex) => {
+          onReorderCustomTemplates?.(fromIndex, toIndex);
+        }}
+      />
+
+      {deleteTemplateTarget && (
+        <div
+          className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm animate-in fade-in duration-150"
+          onClick={() => setDeleteTemplateTarget(null)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="delete-tpl-dialog-title"
+            className={`w-full max-w-sm rounded-[28px] p-6 border shadow-2xl space-y-4 ${
+              isDark
+                ? 'bg-[#1e1f23] border-white/[0.08] text-[#e3e2e6]'
+                : 'bg-white border-black/[0.08] text-[#191c19]'
+            }`}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start gap-3">
+              <div
+                className={`w-10 h-10 rounded-2xl flex items-center justify-center shrink-0 ${
+                  isDark ? 'bg-[#371e1d] text-[#ffb4ab]' : 'bg-[#fde8e8] text-[#b3261e]'
+                }`}
+              >
+                <Trash2 className="w-5 h-5" />
+              </div>
+              <div className="min-w-0">
+                <h3 id="delete-tpl-dialog-title" className="text-base font-bold leading-tight">
+                  {t.customTplDeleteConfirmTitle}
+                </h3>
+                <p className="text-xs text-[#8e918f] mt-1 leading-relaxed">
+                  {t.customTplDeleteConfirmDesc}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => {
+                  playTapSound();
+                  setDeleteTemplateTarget(null);
+                }}
+                className={`px-4 py-2.5 rounded-full text-xs font-semibold transition-colors ${
+                  isDark
+                    ? 'bg-[#282a2f] hover:bg-[#33353a] text-[#e3e2e6]'
+                    : 'bg-[#eef1ec] hover:bg-[#e2e6df] text-[#191c19]'
+                }`}
+              >
+                {t.cancelBtn}
+              </button>
+              <button
+                type="button"
+                data-testid="custom-tpl-confirm-delete-btn"
+                onClick={() => {
+                  playTapSound();
+                  triggerHaptic(20);
+                  const deletedId = deleteTemplateTarget.id;
+                  onDeleteCustomTemplate?.(deletedId);
+                  setDeleteTemplateTarget(null);
+                  if (selectedCustomTemplateId === deletedId) {
+                    exitCustomTemplateMode();
+                  }
+                }}
+                className={`px-4 py-2.5 rounded-full text-xs font-bold transition-colors active:scale-95 ${
+                  isDark
+                    ? 'bg-[#ffb4ab] text-[#690005] hover:brightness-95'
+                    : 'bg-[#b3261e] text-white hover:bg-[#931c15]'
+                }`}
+              >
+                {t.deleteBtn}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

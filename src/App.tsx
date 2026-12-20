@@ -33,6 +33,13 @@ import {
 } from './utils/qrLogic';
 import type { CodeEditorDraft } from './utils/codeEditor';
 import {
+  CustomQrTemplate,
+  loadCustomTemplates,
+  reorderCustomTemplates,
+  saveCustomTemplates,
+  serializeBackupPayload,
+} from './utils/customTemplates';
+import {
   SEED_ITEMS,
   loadStoredQrItems,
   saveStoredQrItems,
@@ -94,6 +101,8 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<AppTab>('scanner');
   const [items, setItems] = useState<StoredQrItem[]>(() => loadStoredQrItems());
   const [folders, setFolders] = useState<Folder[]>(() => loadStoredFolders());
+  const [customTemplates, setCustomTemplates] = useState<CustomQrTemplate[]>(() => loadCustomTemplates());
+  const [pendingCustomTemplateId, setPendingCustomTemplateId] = useState<string | null>(null);
   const [demoMode, setDemoMode] = useState<boolean>(() => loadDemoMode());
   const [showGalleryBadge, setShowGalleryBadge] = useState<boolean>(() => loadShowGalleryBadge());
   const [showWarnings, setShowWarnings] = useState<boolean>(() => loadShowWarnings());
@@ -159,6 +168,10 @@ export default function App() {
   useEffect(() => {
     saveStoredFolders(folders);
   }, [folders]);
+
+  useEffect(() => {
+    saveCustomTemplates(customTemplates);
+  }, [customTemplates]);
 
   useEffect(() => {
     applyTheme(theme);
@@ -580,8 +593,38 @@ export default function App() {
             : t.tabCreate
           : t.tabSettings;
 
+  const handleSaveCustomTemplate = (savedTpl: CustomQrTemplate) => {
+    setCustomTemplates((prev) => {
+      const exists = prev.some((tpl) => tpl.id === savedTpl.id);
+      if (exists) {
+        return prev.map((tpl) => (tpl.id === savedTpl.id ? savedTpl : tpl));
+      }
+      return [...prev, savedTpl];
+    });
+    showToast(t.customTplSavedToast);
+  };
+
+  const handleDeleteCustomTemplate = (id: string) => {
+    setCustomTemplates((prev) => prev.filter((tpl) => tpl.id !== id));
+    setPendingCustomTemplateId((prev) => (prev === id ? null : prev));
+    showToast(t.customTplDeletedToast);
+  };
+
+  const handleReorderCustomTemplates = (fromIndex: number, toIndex: number) => {
+    setCustomTemplates((prev) => reorderCustomTemplates(prev, fromIndex, toIndex));
+  };
+
+  const handleImportCustomTemplate = (importedTpl: CustomQrTemplate) => {
+    setCustomTemplates((prev) => [...prev, importedTpl]);
+    setPendingCustomTemplateId(importedTpl.id);
+    setEditingDraft(null);
+    setEditorSessionKey((prev) => prev + 1);
+    setActiveTab('generator');
+    showToast(t.customTplImportedToast);
+  };
+
   const handleExportBackup = async () => {
-    const dataStr = JSON.stringify(items, null, 2);
+    const dataStr = serializeBackupPayload(items, customTemplates);
     const fileName = `ectode-backup-${new Date().toISOString().slice(0, 10)}.json`;
     try {
       const res = await saveFileToDevice({
@@ -597,8 +640,14 @@ export default function App() {
     }
   };
 
-  const handleImportBackup = (importedItems: StoredQrItem[]) => {
+  const handleImportBackup = (
+    importedItems: StoredQrItem[],
+    importedTemplates?: CustomQrTemplate[]
+  ) => {
     setItems(importedItems);
+    if (Array.isArray(importedTemplates)) {
+      setCustomTemplates(importedTemplates);
+    }
     showToast(`${t.backupRestored} ${importedItems.length}`);
   };
 
@@ -755,6 +804,7 @@ export default function App() {
             }}
             onNavigateToCreate={() => {
               setEditingDraft(null);
+              setPendingCustomTemplateId(null);
               setEditorSessionKey((prev) => prev + 1);
               setActiveTab('generator');
             }}
@@ -765,17 +815,24 @@ export default function App() {
           <GeneratorView
             key={editingDraft ? `edit-${editorSessionKey}` : `create-${editorSessionKey}`}
             folders={folders}
+            customTemplates={customTemplates}
+            initialCustomTemplateId={editingDraft ? null : pendingCustomTemplateId}
             lang={lang}
             theme={theme}
             defaultDownloadFormat={downloadFormat}
+            showWarnings={showWarnings}
             editDraft={editingDraft}
             onCancelEdit={handleCancelEdit}
             onSaveToGallery={handleSaveToGallery}
+            onSaveCustomTemplate={handleSaveCustomTemplate}
+            onDeleteCustomTemplate={handleDeleteCustomTemplate}
+            onReorderCustomTemplates={handleReorderCustomTemplates}
             onDirtyChange={handleGeneratorDirtyChange}
             onRegisterSaveHandler={handleRegisterGeneratorSave}
             onOpenGallery={() => {
               generatorDirtyRef.current = false;
               setEditingDraft(null);
+              setPendingCustomTemplateId(null);
               setActiveTab('gallery');
             }}
             onShowToast={showToast}
@@ -925,6 +982,7 @@ export default function App() {
               }
               requestLeaveGenerator(() => {
                 setEditingDraft(null);
+                setPendingCustomTemplateId(null);
                 setEditorSessionKey((prev) => prev + 1);
                 setActiveTab('generator');
               });
@@ -1011,6 +1069,7 @@ export default function App() {
           defaultDownloadFormat={downloadFormat}
           onSaveToGallery={handleSaveToGallery}
           onEditCode={handleEditCodeFromModal}
+          onImportTemplate={handleImportCustomTemplate}
           onShowToast={showToast}
         />
       )}
@@ -1065,7 +1124,7 @@ export default function App() {
                   <span className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${
                     theme === 'dark' ? 'bg-[#244927] text-[#a8f09b]' : 'bg-[#e8f5e9] text-[#2e6c31]'
                   }`}>
-                    v1.6.1
+                    v1.7.0
                   </span>
                 </div>
               </div>

@@ -105,6 +105,10 @@ export function supportsBarcodeValueText(format?: CodeFormat | null): boolean {
   return Boolean(format && format !== 'QR_CODE' && !is2DBwippFormat(format));
 }
 
+export function supportsCustomTemplates(format?: CodeFormat | null): boolean {
+  return !format || format === 'QR_CODE' || is2DBwippFormat(format);
+}
+
 export function resolveSafeCodeFormat(
   rawContent: string,
   format?: CodeFormat | null

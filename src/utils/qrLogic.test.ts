@@ -17,6 +17,7 @@ import {
   getSampleBarcodeValue,
   resolveSafeCodeFormat,
   supportsBarcodeValueText,
+  supportsCustomTemplates,
   mergeDemoItems,
   stripDemoItems,
   reorderFolders,
@@ -27,6 +28,29 @@ import {
   Folder,
   StoredQrItem,
 } from './qrLogic';
+import {
+  CUSTOM_TEMPLATE_SHARE_PREFIX,
+  STORAGE_CUSTOM_TEMPLATES_KEY,
+  applyFieldTransform,
+  buildInitialFieldValues,
+  canFitTemplateInQr,
+  duplicateCustomTemplate,
+  extractTemplatePlaceholders,
+  getStarterTemplatePresets,
+  isSharedTemplatePayload,
+  loadCustomTemplates,
+  parseBackupPayload,
+  parseSharedTemplate,
+  renderCustomTemplate,
+  reorderCustomTemplates,
+  saveCustomTemplates,
+  serializeBackupPayload,
+  serializeTemplateForShare,
+  serializeTemplateJson,
+  syncTemplateFields,
+  tokenizeTemplatePattern,
+  validateCustomTemplate,
+} from './customTemplates';
 import QRCode from 'qrcode';
 import {
   decodePdf417Text,
@@ -2141,6 +2165,248 @@ test('Data Matrix and Aztec validation, diagonal SVG gradient, UTF-8 round-trip,
     assert.ok(TRANSLATIONS[lang].barcodeErrDataMatrixLength.trim().length > 0);
     assert.ok(TRANSLATIONS[lang].barcodeErrAztecLength.trim().length > 0);
   }
+});
+
+test('custom QR templates extract placeholders, sync fields, transform values, omit empty optional blocks, and round-trip share/backup payloads', () => {
+  assert.deepEqual(
+    extractTemplatePlaceholders('upi://pay?pa={{vpa}}&pn={{ name }}[[&am={{amount}}]]&ref={{vpa}}&note={{комм}}'),
+    ['vpa', 'name', 'amount', 'комм']
+  );
+
+  const synced = syncTemplateFields('A:{{a}} B:{{b}}', [
+    {
+      key: 'a',
+      label: 'Alpha',
+      type: 'text',
+      defaultValue: 'hello',
+      required: true,
+      transform: 'upper',
+      urlEncode: false,
+      options: [],
+    },
+    {
+      key: 'removed',
+      label: 'Old',
+      type: 'text',
+      defaultValue: '',
+      required: false,
+      transform: 'none',
+      urlEncode: false,
+      options: [],
+    },
+  ]);
+  assert.equal(synced.length, 2);
+  assert.equal(synced[0].label, 'Alpha');
+  assert.equal(synced[0].required, true);
+  assert.equal(synced[0].transform, 'upper');
+  assert.equal(synced[1].key, 'b');
+  assert.equal(synced[1].label, 'b');
+
+  assert.equal(
+    applyFieldTransform('  привет мир  ', { key: 'x', label: 'x', type: 'text', transform: 'trim', urlEncode: true }),
+    encodeURIComponent('привет мир')
+  );
+  assert.equal(
+    applyFieldTransform('  ab  ', { key: 'x', label: 'x', type: 'text', transform: 'upper' }, true, true),
+    '  AB  '
+  );
+  assert.equal(
+    applyFieldTransform('Hello World', { key: 'x', label: 'x', type: 'text', transform: 'lower' }, true, false),
+    'hello%20world'
+  );
+
+  // UPI starter preset: optional amount & note omitted when empty, Cyrillic name URL-encoded, title NOT URL-encoded
+  const upiPreset = getStarterTemplatePresets('ru')[0];
+  const upiTemplate = {
+    ...upiPreset,
+    id: 'tpl-upi-test',
+    createdAt: 1000,
+    updatedAt: 1000,
+  };
+  const initialVals = buildInitialFieldValues(upiTemplate);
+  assert.equal(initialVals.currency, 'INR');
+
+  const missingCheck = renderCustomTemplate(upiTemplate, { vpa: '', name: 'Иван', currency: 'INR' });
+  assert.deepEqual(missingCheck.missingRequired, ['vpa']);
+
+  const renderedEmptyOpt = renderCustomTemplate(upiTemplate, {
+    vpa: ' shop@upi ',
+    name: 'Иван Иванов',
+    amount: '',
+    currency: 'inr',
+    note: '   ',
+  });
+  assert.deepEqual(renderedEmptyOpt.missingRequired, []);
+  assert.equal(
+    renderedEmptyOpt.output,
+    `upi://pay?pa=shop@upi&pn=${encodeURIComponent('Иван Иванов')}&cu=INR`
+  );
+  assert.equal(renderedEmptyOpt.title, 'UPI: Иван Иванов');
+
+  const renderedWithOpt = renderCustomTemplate(upiTemplate, {
+    vpa: 'shop@upi',
+    name: 'Иван Иванов',
+    amount: '250.50',
+    currency: 'USD',
+    note: 'Заказ #7',
+  });
+  assert.equal(
+    renderedWithOpt.output,
+    `upi://pay?pa=shop@upi&pn=${encodeURIComponent('Иван Иванов')}&am=250.50&cu=USD&tn=${encodeURIComponent('Заказ #7')}`
+  );
+  assert.equal(renderedWithOpt.title, 'UPI: Иван Иванов · 250.50');
+
+  // Validation
+  assert.equal(validateCustomTemplate({ name: '   ', pattern: 'hello' }).errorKey, 'nameEmpty');
+  assert.equal(validateCustomTemplate({ name: 'Test', pattern: '   ' }).errorKey, 'patternEmpty');
+  assert.equal(validateCustomTemplate({ name: 'Test', pattern: 'a'.repeat(2005) }).errorKey, 'patternTooLong');
+  assert.equal(validateCustomTemplate({ name: 'Test', pattern: 'OK:{{x}}' }).valid, true);
+
+  // Share QR & JSON round-trip
+  const sharePayload = serializeTemplateForShare(upiTemplate);
+  assert.ok(sharePayload.startsWith(CUSTOM_TEMPLATE_SHARE_PREFIX));
+  assert.equal(isSharedTemplatePayload(sharePayload), true);
+  assert.equal(isSharedTemplatePayload('https://example.com'), false);
+  assert.equal(canFitTemplateInQr(upiTemplate), true);
+
+  const importedFromQr = parseSharedTemplate(sharePayload);
+  assert.ok(importedFromQr);
+  assert.notEqual(importedFromQr.id, upiTemplate.id);
+  assert.equal(importedFromQr.name, upiTemplate.name);
+  assert.equal(importedFromQr.pattern, upiTemplate.pattern);
+  assert.equal(importedFromQr.fields.length, upiTemplate.fields.length);
+
+  const jsonPayload = serializeTemplateJson(upiTemplate);
+  const importedFromJson = parseSharedTemplate(jsonPayload);
+  assert.ok(importedFromJson);
+  assert.equal(importedFromJson.defaultFolderId, upiTemplate.defaultFolderId);
+
+  assert.equal(parseSharedTemplate('not-json'), null);
+  assert.equal(parseSharedTemplate('{"name":"","pattern":"x"}'), null);
+
+  const duplicated = duplicateCustomTemplate(upiTemplate);
+  assert.notEqual(duplicated.id, upiTemplate.id);
+  assert.equal(duplicated.name, `${upiTemplate.name} (Copy)`);
+  assert.notEqual(duplicated.fields[3].options, upiTemplate.fields[3].options);
+
+  // Storage round-trip
+  const mem = new Map<string, string>();
+  const mockStorage = {
+    getItem: (key: string) => mem.get(key) ?? null,
+    setItem: (key: string, value: string) => {
+      mem.set(key, value);
+    },
+    removeItem: (key: string) => {
+      mem.delete(key);
+    },
+  };
+  saveCustomTemplates([upiTemplate], mockStorage);
+  assert.ok(mem.get(STORAGE_CUSTOM_TEMPLATES_KEY));
+  const loaded = loadCustomTemplates(mockStorage);
+  assert.equal(loaded.length, 1);
+  assert.equal(loaded[0].id, upiTemplate.id);
+
+  // Backup v2 + legacy array compatibility
+  const sampleItems: StoredQrItem[] = [
+    {
+      id: 'item-1',
+      title: 'Test QR',
+      rawContent: 'Hello',
+      folderId: 'docs',
+      dataType: 'text',
+      createdAt: 1,
+      isFavorite: false,
+      source: 'generated',
+    },
+  ];
+  const backupStr = serializeBackupPayload(sampleItems, [upiTemplate]);
+  const parsedV2 = parseBackupPayload(JSON.parse(backupStr));
+  assert.ok(parsedV2);
+  assert.equal(parsedV2.items.length, 1);
+  assert.equal(parsedV2.customTemplates?.length, 1);
+
+  const parsedLegacy = parseBackupPayload(sampleItems);
+  assert.ok(parsedLegacy);
+  assert.equal(parsedLegacy.items.length, 1);
+  assert.equal(parsedLegacy.customTemplates, undefined);
+
+  assert.equal(parseBackupPayload({ invalid: true }), null);
+
+  // Reorder helper
+  const t1 = { ...upiTemplate, id: 'tpl-1', name: 'One' };
+  const t2 = { ...upiTemplate, id: 'tpl-2', name: 'Two' };
+  const t3 = { ...upiTemplate, id: 'tpl-3', name: 'Three' };
+  const reordered = reorderCustomTemplates([t1, t2, t3], 2, 0);
+  assert.deepEqual(
+    reordered.map((tpl) => tpl.id),
+    ['tpl-3', 'tpl-1', 'tpl-2']
+  );
+  assert.deepEqual(reorderCustomTemplates([t1, t2], 0, 5), [t1, t2]);
+  assert.deepEqual(reorderCustomTemplates([t1, t2], 1, 1), [t1, t2]);
+
+  for (const lang of ['ru', 'en', 'fr', 'de', 'es', 'pt', 'it', 'zh', 'ko', 'ja'] as const) {
+    assert.ok(TRANSLATIONS[lang].customTemplateAddBtn.trim().length > 0);
+    assert.ok(TRANSLATIONS[lang].customTplScanImportBtn.trim().length > 0);
+    assert.ok(TRANSLATIONS[lang].customTplManageTitle.trim().length > 0);
+    assert.ok(TRANSLATIONS[lang].customTplManageDesc.trim().length > 0);
+    assert.ok(TRANSLATIONS[lang].customTplFieldsCount.trim().length > 0);
+    assert.ok(TRANSLATIONS[lang].customTplNewBtn.trim().length > 0);
+    assert.ok(TRANSLATIONS[lang].customTplFormatSelectLabel.trim().length > 0);
+  }
+  assert.equal(TRANSLATIONS.ru.customTemplateAddBtn, 'Свой шаблон');
+  assert.equal(TRANSLATIONS.ru.customTplNewBtn, 'Новый шаблон');
+  assert.equal(TRANSLATIONS.ru.customTplNewTitle, 'Новый шаблон');
+
+  // Custom templates support matrix: QR + 2D bwipp formats only
+  assert.equal(supportsCustomTemplates('QR_CODE'), true);
+  assert.equal(supportsCustomTemplates('PDF_417'), true);
+  assert.equal(supportsCustomTemplates('DATA_MATRIX'), true);
+  assert.equal(supportsCustomTemplates('AZTEC'), true);
+  assert.equal(supportsCustomTemplates('CODE_128'), false);
+  assert.equal(supportsCustomTemplates('CODE_93'), false);
+  assert.equal(supportsCustomTemplates('CODE_39'), false);
+  assert.equal(supportsCustomTemplates('EAN_13'), false);
+  assert.equal(supportsCustomTemplates('ITF'), false);
+
+  // Bracket syntax highlighting tokenizer
+  assert.deepEqual(
+    tokenizeTemplatePattern('upi://pay?pa={{vpa}}[[&am={{amount}}]]'),
+    [
+      { type: 'text', value: 'upi://pay?pa=' },
+      { type: 'placeholderBracket', value: '{{' },
+      { type: 'placeholderName', value: 'vpa' },
+      { type: 'placeholderBracket', value: '}}' },
+      { type: 'optionalBracket', value: '[[' },
+      { type: 'text', value: '&am=' },
+      { type: 'placeholderBracket', value: '{{' },
+      { type: 'placeholderName', value: 'amount' },
+      { type: 'placeholderBracket', value: '}}' },
+      { type: 'optionalBracket', value: ']]' },
+    ]
+  );
+  assert.deepEqual(
+    tokenizeTemplatePattern('{{open [[bad]] end}}'),
+    [
+      { type: 'unmatchedBracket', value: '{{' },
+      { type: 'text', value: 'open ' },
+      { type: 'optionalBracket', value: '[[' },
+      { type: 'text', value: 'bad' },
+      { type: 'optionalBracket', value: ']]' },
+      { type: 'text', value: ' end' },
+      { type: 'unmatchedBracket', value: '}}' },
+    ]
+  );
+  assert.deepEqual(
+    tokenizeTemplatePattern('[[unclosed {{name}}'),
+    [
+      { type: 'unmatchedBracket', value: '[[' },
+      { type: 'text', value: 'unclosed ' },
+      { type: 'placeholderBracket', value: '{{' },
+      { type: 'placeholderName', value: 'name' },
+      { type: 'placeholderBracket', value: '}}' },
+    ]
+  );
+  assert.deepEqual(tokenizeTemplatePattern(''), []);
 });
 
 
