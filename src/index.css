@@ -161,6 +161,46 @@ html.light select {
   background-color: #eef1ec !important;
 }
 
+input[data-pattern-overlay="true"],
+textarea[data-pattern-overlay="true"] {
+  -webkit-appearance: none;
+  appearance: none;
+  background-color: transparent !important;
+  background-image: none !important;
+  color: transparent !important;
+  -webkit-text-fill-color: transparent !important;
+}
+
+input[data-pattern-overlay="true"]::selection,
+textarea[data-pattern-overlay="true"]::selection {
+  color: transparent !important;
+  -webkit-text-fill-color: transparent !important;
+}
+
+input[data-pattern-overlay="true"][data-pattern-theme="dark"]::selection,
+textarea[data-pattern-overlay="true"][data-pattern-theme="dark"]::selection {
+  background-color: rgba(168, 240, 155, 0.3) !important;
+}
+
+input[data-pattern-overlay="true"][data-pattern-theme="light"]::selection,
+textarea[data-pattern-overlay="true"][data-pattern-theme="light"]::selection {
+  background-color: rgba(46, 108, 49, 0.22) !important;
+}
+
+input[data-pattern-overlay="true"][data-pattern-theme="dark"]::placeholder,
+textarea[data-pattern-overlay="true"][data-pattern-theme="dark"]::placeholder {
+  color: #8e918f !important;
+  -webkit-text-fill-color: #8e918f !important;
+  opacity: 1;
+}
+
+input[data-pattern-overlay="true"][data-pattern-theme="light"]::placeholder,
+textarea[data-pattern-overlay="true"][data-pattern-theme="light"]::placeholder {
+  color: #6f746d !important;
+  -webkit-text-fill-color: #6f746d !important;
+  opacity: 1;
+}
+
 html.light div[role="dialog"] > div {
   background-color: #ffffff !important;
   color: #191c19 !important;

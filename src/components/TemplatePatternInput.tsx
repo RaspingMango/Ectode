@@ -1,4 +1,4 @@
-import { RefObject, useMemo, useRef } from 'react';
+import { RefObject, useCallback, useLayoutEffect, useMemo, useRef } from 'react';
 import {
   TemplatePatternToken,
   tokenizeTemplatePattern,
@@ -53,29 +53,38 @@ export function TemplatePatternInput({
   testId,
 }: TemplatePatternInputProps) {
   const isDark = theme === 'dark';
-  const backdropRef = useRef<HTMLDivElement>(null);
+  const overlayRef = useRef<HTMLDivElement>(null);
+  const localTextareaRef = useRef<HTMLTextAreaElement>(null);
+  const localInputRef = useRef<HTMLInputElement>(null);
   const tokens = useMemo(() => tokenizeTemplatePattern(value), [value]);
 
   const sharedBoxClass =
     'w-full px-3.5 py-2.5 text-xs font-mono leading-5 tracking-normal border border-transparent';
 
-  const containerClass = `relative w-full rounded-2xl border transition-colors ${
+  const containerClass = `relative isolate w-full rounded-2xl border transition-colors ${
     isDark
       ? 'bg-[#282a2f] border-white/[0.04] focus-within:ring-2 focus-within:ring-[#a8f09b]'
       : 'bg-[#f4f6f2] border-black/[0.06] focus-within:ring-2 focus-within:ring-[#2e6c31]'
   }`;
 
-  const interactiveTextClass = `relative z-10 w-full bg-transparent text-transparent focus:outline-none ${
+  const interactiveTextClass = `relative z-0 w-full bg-transparent text-transparent selection:text-transparent focus:outline-none ${
     isDark
       ? 'caret-[#a8f09b] placeholder:text-[#8e918f] selection:bg-[#a8f09b]/30'
-      : 'caret-[#2e6c31] placeholder:text-[#6f746d] selection:bg-[#2e6c31]/25'
+      : 'caret-[#2e6c31] placeholder:text-[#6f746d] selection:bg-[#2e6c31]/22'
   }`;
 
-  const syncScroll = (target: HTMLTextAreaElement | HTMLInputElement) => {
-    if (!backdropRef.current) return;
-    backdropRef.current.scrollTop = target.scrollTop;
-    backdropRef.current.scrollLeft = target.scrollLeft;
-  };
+  const syncScroll = useCallback((target: HTMLTextAreaElement | HTMLInputElement | null) => {
+    if (!target || !overlayRef.current) return;
+    overlayRef.current.scrollTop = target.scrollTop;
+    overlayRef.current.scrollLeft = target.scrollLeft;
+  }, []);
+
+  useLayoutEffect(() => {
+    const activeControl = multiline
+      ? inputRef?.current ?? localTextareaRef.current
+      : localInputRef.current;
+    syncScroll(activeControl);
+  }, [value, multiline, inputRef, syncScroll]);
 
   const renderedTokens = (
     <>
@@ -91,19 +100,12 @@ export function TemplatePatternInput({
   if (multiline) {
     return (
       <div className={containerClass}>
-        <div
-          ref={backdropRef}
-          aria-hidden="true"
-          data-testid={testId ? `${testId}-highlight` : undefined}
-          className={`${sharedBoxClass} absolute inset-0 overflow-hidden whitespace-pre-wrap break-words pointer-events-none select-none`}
-        >
-          {value ? renderedTokens : null}
-        </div>
         <textarea
           id={id}
-          ref={inputRef}
+          ref={inputRef ?? localTextareaRef}
           data-testid={testId}
           data-pattern-overlay="true"
+          data-pattern-theme={isDark ? 'dark' : 'light'}
           rows={rows}
           value={value}
           onChange={(e) => onChange(e.target.value)}
@@ -112,25 +114,27 @@ export function TemplatePatternInput({
           spellCheck={false}
           className={`${sharedBoxClass} ${interactiveTextClass} block resize-none overflow-y-auto whitespace-pre-wrap break-words rounded-2xl`}
         />
+        <div
+          ref={overlayRef}
+          aria-hidden="true"
+          data-testid={testId ? `${testId}-highlight` : undefined}
+          className={`${sharedBoxClass} absolute top-0 right-0 bottom-0 left-0 z-10 overflow-hidden whitespace-pre-wrap break-words pointer-events-none select-none rounded-2xl`}
+        >
+          {value ? renderedTokens : null}
+        </div>
       </div>
     );
   }
 
   return (
     <div className={containerClass}>
-      <div
-        ref={backdropRef}
-        aria-hidden="true"
-        data-testid={testId ? `${testId}-highlight` : undefined}
-        className={`${sharedBoxClass} absolute inset-0 overflow-hidden whitespace-pre pointer-events-none select-none`}
-      >
-        {value ? renderedTokens : null}
-      </div>
       <input
         id={id}
+        ref={localInputRef}
         type="text"
         data-testid={testId}
         data-pattern-overlay="true"
+        data-pattern-theme={isDark ? 'dark' : 'light'}
         value={value}
         onChange={(e) => onChange(e.target.value)}
         onScroll={(e) => syncScroll(e.currentTarget)}
@@ -138,6 +142,14 @@ export function TemplatePatternInput({
         spellCheck={false}
         className={`${sharedBoxClass} ${interactiveTextClass} block rounded-2xl`}
       />
+      <div
+        ref={overlayRef}
+        aria-hidden="true"
+        data-testid={testId ? `${testId}-highlight` : undefined}
+        className={`${sharedBoxClass} absolute top-0 right-0 bottom-0 left-0 z-10 overflow-hidden whitespace-pre pointer-events-none select-none rounded-2xl`}
+      >
+        {value ? renderedTokens : null}
+      </div>
     </div>
   );
 }

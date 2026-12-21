@@ -1,6 +1,6 @@
 # Ectode
 
-**Ectode** (`v1.7.0`) is an offline-first mobile and web utility (Android + PWA) for scanning QR codes and barcodes (from the camera, screen, or images), reconstructing them in crisp clean quality, generating and styling custom codes, and organizing them into folders.
+**Ectode** (`v1.7.1`) is an offline-first mobile and web utility (Android + PWA) for scanning QR codes and barcodes (from the camera, screen, or images), reconstructing them in crisp clean quality, generating and styling custom codes, and organizing them into folders.
 
 ---
 
