@@ -87,6 +87,18 @@ for (const perm of [
   }
 }
 
+const appShortcutsMeta = `<meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />`;
+
+if (!manifest.includes('android.app.shortcuts')) {
+  manifest = manifest.replace(
+    /(<\/intent-filter>)/,
+    `$1\n\n            ${appShortcutsMeta}`
+  );
+  changed = true;
+}
+
 if (!manifest.includes('android:name=".QuickScreenCaptureActivity"')) {
   manifest = manifest.replace(
     /(<\/activity>)/,

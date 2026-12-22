@@ -11,4 +11,10 @@
     <string name="screen_capture_detected_title">Код распознан</string>
     <string name="screen_capture_detected_text">Нажмите, чтобы открыть в Ectode</string>
     <string name="screen_capture_not_found">QR-код или штрихкод на экране не найден</string>
+    <string name="shortcut_scanner_short">Сканер</string>
+    <string name="shortcut_scanner_long">Открыть сканер QR и штрихкодов</string>
+    <string name="shortcut_gallery_short">Галерея</string>
+    <string name="shortcut_gallery_long">Открыть сохранённые коды</string>
+    <string name="shortcut_create_short">Создать</string>
+    <string name="shortcut_create_long">Создать QR или штрихкод</string>
 </resources>

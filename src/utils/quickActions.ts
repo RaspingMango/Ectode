@@ -1,7 +1,9 @@
 import { Capacitor, PluginListenerHandle, registerPlugin } from '@capacitor/core';
 import { Language, TRANSLATIONS } from './i18n';
 
-export type QuickActionType = 'camera' | 'screen';
+export type QuickTileType = 'camera' | 'screen';
+export type QuickActionType = QuickTileType | 'gallery' | 'generator';
+export type QuickActionTab = 'scanner' | 'gallery' | 'generator';
 export type TilePinResultStatus = 'added' | 'already_added' | 'dismissed' | 'unsupported' | 'error';
 
 export interface QuickActionEvent {
@@ -10,7 +12,7 @@ export interface QuickActionEvent {
 }
 
 export interface QuickActionRequest {
-  action: QuickActionType;
+  action: QuickTileType;
   nonce: number;
 }
 
@@ -24,7 +26,7 @@ interface QuickActionPlugin {
     supported: boolean;
     sdkInt?: number;
   }>;
-  requestPinTile(options: { tile: QuickActionType }): Promise<{
+  requestPinTile(options: { tile: QuickTileType }): Promise<{
     status: TilePinResultStatus;
     code?: number;
     message?: string;
@@ -40,18 +42,50 @@ const QuickAction = registerPlugin<QuickActionPlugin>('QuickAction');
 export function normalizeQuickAction(raw?: string | null): QuickActionType | null {
   if (!raw) return null;
   const cleaned = raw.trim().toLowerCase();
-  if (cleaned === 'camera' || cleaned === 'com.raspingmango.ectode.action.quick_scan_camera') {
+  if (
+    cleaned === 'camera' ||
+    cleaned === 'scanner' ||
+    cleaned === 'com.raspingmango.ectode.action.quick_scan_camera'
+  ) {
     return 'camera';
   }
   if (cleaned === 'screen' || cleaned === 'com.raspingmango.ectode.action.quick_scan_screen') {
     return 'screen';
   }
+  if (cleaned === 'gallery' || cleaned === 'com.raspingmango.ectode.action.open_gallery') {
+    return 'gallery';
+  }
+  if (
+    cleaned === 'generator' ||
+    cleaned === 'create' ||
+    cleaned === 'com.raspingmango.ectode.action.open_generator'
+  ) {
+    return 'generator';
+  }
   return null;
+}
+
+export function resolveTabFromQuickAction(
+  action: QuickActionType | null | undefined
+): QuickActionTab {
+  if (action === 'gallery') return 'gallery';
+  if (action === 'generator') return 'generator';
+  return 'scanner';
+}
+
+export function resolveQuickActionFromSearch(search: string): QuickActionType | null {
+  if (!search) return null;
+  try {
+    const params = new URLSearchParams(search);
+    return normalizeQuickAction(params.get('tab') || params.get('shortcut') || params.get('action'));
+  } catch {
+    return null;
+  }
 }
 
 export function resolveScannerModeFromQuickAction(
   action: QuickActionType | null | undefined
-): 'camera' | 'screen' | null {
+): QuickTileType | null {
   if (action === 'camera') return 'camera';
   if (action === 'screen') return 'screen';
   return null;
@@ -124,7 +158,7 @@ export async function canRequestPinQuickTile(): Promise<boolean> {
 }
 
 export async function requestPinQuickTile(
-  tile: QuickActionType
+  tile: QuickTileType
 ): Promise<TilePinResultStatus> {
   if (!Capacitor.isNativePlatform()) return 'unsupported';
   try {

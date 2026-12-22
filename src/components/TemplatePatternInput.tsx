@@ -73,6 +73,15 @@ export function TemplatePatternInput({
       : 'caret-[#2e6c31] placeholder:text-[#6f746d] selection:bg-[#2e6c31]/22'
   }`;
 
+  const emitValue = useCallback(
+    (nextValue: string) => {
+      if (nextValue !== value) {
+        onChange(nextValue);
+      }
+    },
+    [onChange, value]
+  );
+
   const syncScroll = useCallback((target: HTMLTextAreaElement | HTMLInputElement | null) => {
     if (!target || !overlayRef.current) return;
     overlayRef.current.scrollTop = target.scrollTop;
@@ -108,7 +117,9 @@ export function TemplatePatternInput({
           data-pattern-theme={isDark ? 'dark' : 'light'}
           rows={rows}
           value={value}
-          onChange={(e) => onChange(e.target.value)}
+          onChange={(e) => emitValue(e.target.value)}
+          onCompositionUpdate={(e) => emitValue(e.currentTarget.value)}
+          onCompositionEnd={(e) => emitValue(e.currentTarget.value)}
           onScroll={(e) => syncScroll(e.currentTarget)}
           placeholder={placeholder}
           spellCheck={false}
@@ -136,7 +147,9 @@ export function TemplatePatternInput({
         data-pattern-overlay="true"
         data-pattern-theme={isDark ? 'dark' : 'light'}
         value={value}
-        onChange={(e) => onChange(e.target.value)}
+        onChange={(e) => emitValue(e.target.value)}
+        onCompositionUpdate={(e) => emitValue(e.currentTarget.value)}
+        onCompositionEnd={(e) => emitValue(e.currentTarget.value)}
         onScroll={(e) => syncScroll(e.currentTarget)}
         placeholder={placeholder}
         spellCheck={false}

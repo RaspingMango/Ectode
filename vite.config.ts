@@ -67,6 +67,47 @@ export default defineConfig(() => {
               purpose: 'maskable',
             },
           ],
+          shortcuts: [
+            {
+              name: 'Scanner',
+              short_name: 'Scanner',
+              description: 'Open QR & barcode scanner',
+              url: `${base}?tab=scanner`,
+              icons: [
+                {
+                  src: `${base}pwa-192x192.png`,
+                  sizes: '192x192',
+                  type: 'image/png',
+                },
+              ],
+            },
+            {
+              name: 'Gallery',
+              short_name: 'Gallery',
+              description: 'Open saved codes',
+              url: `${base}?tab=gallery`,
+              icons: [
+                {
+                  src: `${base}pwa-192x192.png`,
+                  sizes: '192x192',
+                  type: 'image/png',
+                },
+              ],
+            },
+            {
+              name: 'Create',
+              short_name: 'Create',
+              description: 'Create QR or barcode',
+              url: `${base}?tab=generator`,
+              icons: [
+                {
+                  src: `${base}pwa-192x192.png`,
+                  sizes: '192x192',
+                  type: 'image/png',
+                },
+              ],
+            },
+          ],
         },
         workbox: {
           maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,

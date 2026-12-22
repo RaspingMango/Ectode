@@ -119,7 +119,9 @@ import {
 } from './screenCapture';
 import {
   normalizeQuickAction,
+  resolveQuickActionFromSearch,
   resolveScannerModeFromQuickAction,
+  resolveTabFromQuickAction,
   shouldAutoStartScreenFromQuickAction,
   buildTilePinOutcomeMessage,
 } from './quickActions';
@@ -657,18 +659,40 @@ test('screen capture helpers map native ZXing formats, route platform cleanly, a
 
 test('quick action helpers normalize intents, map scanner modes, and format tile pin outcomes', () => {
   assert.equal(normalizeQuickAction('camera'), 'camera');
+  assert.equal(normalizeQuickAction('scanner'), 'camera');
   assert.equal(normalizeQuickAction('com.raspingmango.ectode.action.QUICK_SCAN_CAMERA'), 'camera');
   assert.equal(normalizeQuickAction('screen'), 'screen');
   assert.equal(normalizeQuickAction('com.raspingmango.ectode.action.QUICK_SCAN_SCREEN'), 'screen');
+  assert.equal(normalizeQuickAction('gallery'), 'gallery');
+  assert.equal(normalizeQuickAction('com.raspingmango.ectode.action.OPEN_GALLERY'), 'gallery');
+  assert.equal(normalizeQuickAction('generator'), 'generator');
+  assert.equal(normalizeQuickAction('create'), 'generator');
+  assert.equal(normalizeQuickAction('com.raspingmango.ectode.action.OPEN_GENERATOR'), 'generator');
   assert.equal(normalizeQuickAction('unknown'), null);
   assert.equal(normalizeQuickAction(undefined), null);
 
+  assert.equal(resolveTabFromQuickAction('camera'), 'scanner');
+  assert.equal(resolveTabFromQuickAction('screen'), 'scanner');
+  assert.equal(resolveTabFromQuickAction('gallery'), 'gallery');
+  assert.equal(resolveTabFromQuickAction('generator'), 'generator');
+  assert.equal(resolveTabFromQuickAction(null), 'scanner');
+
+  assert.equal(resolveQuickActionFromSearch('?tab=scanner'), 'camera');
+  assert.equal(resolveQuickActionFromSearch('?tab=gallery'), 'gallery');
+  assert.equal(resolveQuickActionFromSearch('?tab=generator'), 'generator');
+  assert.equal(resolveQuickActionFromSearch('?tab=create'), 'generator');
+  assert.equal(resolveQuickActionFromSearch('?foo=bar'), null);
+  assert.equal(resolveQuickActionFromSearch(''), null);
+
   assert.equal(resolveScannerModeFromQuickAction('camera'), 'camera');
   assert.equal(resolveScannerModeFromQuickAction('screen'), 'screen');
+  assert.equal(resolveScannerModeFromQuickAction('gallery'), null);
+  assert.equal(resolveScannerModeFromQuickAction('generator'), null);
   assert.equal(resolveScannerModeFromQuickAction(null), null);
 
   assert.equal(shouldAutoStartScreenFromQuickAction('screen'), true);
   assert.equal(shouldAutoStartScreenFromQuickAction('camera'), false);
+  assert.equal(shouldAutoStartScreenFromQuickAction('gallery'), false);
   assert.equal(shouldAutoStartScreenFromQuickAction(null), false);
 
   assert.match(buildTilePinOutcomeMessage('added', 'ru'), /закреплена/i);

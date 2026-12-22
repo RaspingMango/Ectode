@@ -15,4 +15,10 @@
     <string name="screen_capture_detected_title">Code detected</string>
     <string name="screen_capture_detected_text">Tap to open Ectode</string>
     <string name="screen_capture_not_found">No QR code or barcode found on screen</string>
+    <string name="shortcut_scanner_short">Scanner</string>
+    <string name="shortcut_scanner_long">Open QR &amp; barcode scanner</string>
+    <string name="shortcut_gallery_short">Gallery</string>
+    <string name="shortcut_gallery_long">Open saved codes</string>
+    <string name="shortcut_create_short">Create</string>
+    <string name="shortcut_create_long">Create QR or barcode</string>
 </resources>

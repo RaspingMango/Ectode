@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="shortcut_scanner"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_scanner"
+        android:shortcutShortLabel="@string/shortcut_scanner_short"
+        android:shortcutLongLabel="@string/shortcut_scanner_long">
+        <intent
+            android:action="com.raspingmango.ectode.action.QUICK_SCAN_CAMERA"
+            android:targetPackage="com.raspingmango.ectode"
+            android:targetClass="com.raspingmango.ectode.MainActivity" />
+    </shortcut>
+
+    <shortcut
+        android:shortcutId="shortcut_gallery"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_gallery"
+        android:shortcutShortLabel="@string/shortcut_gallery_short"
+        android:shortcutLongLabel="@string/shortcut_gallery_long">
+        <intent
+            android:action="com.raspingmango.ectode.action.OPEN_GALLERY"
+            android:targetPackage="com.raspingmango.ectode"
+            android:targetClass="com.raspingmango.ectode.MainActivity" />
+    </shortcut>
+
+    <shortcut
+        android:shortcutId="shortcut_create"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_create"
+        android:shortcutShortLabel="@string/shortcut_create_short"
+        android:shortcutLongLabel="@string/shortcut_create_long">
+        <intent
+            android:action="com.raspingmango.ectode.action.OPEN_GENERATOR"
+            android:targetPackage="com.raspingmango.ectode"
+            android:targetClass="com.raspingmango.ectode.MainActivity" />
+    </shortcut>
+</shortcuts>

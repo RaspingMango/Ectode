@@ -70,6 +70,9 @@ import {
   addQuickActionListener,
   consumePendingQuickAction,
   isQuickTilesNativePlatform,
+  resolveQuickActionFromSearch,
+  resolveScannerModeFromQuickAction,
+  resolveTabFromQuickAction,
   type QuickActionRequest,
   type QuickActionType,
 } from './utils/quickActions';
@@ -212,12 +215,9 @@ export default function App() {
   }, [unsavedLeaveModalOpen]);
 
   useEffect(() => {
-    if (!isQuickTilesNativePlatform()) return;
-    let disposed = false;
-    let listenerHandle: { remove: () => Promise<void> } | null = null;
-
-    const triggerAction = (action: QuickActionType) => {
-      if (disposed) return;
+    const applyQuickAction = (action: QuickActionType) => {
+      const targetTab = resolveTabFromQuickAction(action);
+      const scannerMode = resolveScannerModeFromQuickAction(action);
       quickActionNonceRef.current += 1;
       generatorDirtyRef.current = false;
       pendingLeaveActionRef.current = null;
@@ -226,8 +226,38 @@ export default function App() {
       setTurnstileModalOpen(false);
       setFolderModalOpen(false);
       setAboutOpen(false);
-      setActiveTab('scanner');
-      setQuickActionRequest({ action, nonce: quickActionNonceRef.current });
+      if (action === 'generator') {
+        setEditingDraft(null);
+      }
+      setActiveTab(targetTab);
+      if (scannerMode) {
+        setQuickActionRequest({ action: scannerMode, nonce: quickActionNonceRef.current });
+      } else {
+        setQuickActionRequest(null);
+      }
+    };
+
+    const urlAction = resolveQuickActionFromSearch(window.location.search);
+    if (urlAction) {
+      applyQuickAction(urlAction);
+      try {
+        const cleanUrl = new URL(window.location.href);
+        cleanUrl.searchParams.delete('tab');
+        cleanUrl.searchParams.delete('shortcut');
+        cleanUrl.searchParams.delete('action');
+        window.history.replaceState({}, '', `${cleanUrl.pathname}${cleanUrl.search}${cleanUrl.hash}`);
+      } catch {
+        // Ignore history errors in restricted environments
+      }
+    }
+
+    if (!isQuickTilesNativePlatform()) return;
+    let disposed = false;
+    let listenerHandle: { remove: () => Promise<void> } | null = null;
+
+    const triggerAction = (action: QuickActionType) => {
+      if (disposed) return;
+      applyQuickAction(action);
     };
 
     const checkPending = async () => {
@@ -1124,7 +1154,7 @@ export default function App() {
                   <span className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${
                     theme === 'dark' ? 'bg-[#244927] text-[#a8f09b]' : 'bg-[#e8f5e9] text-[#2e6c31]'
                   }`}>
-                    v1.7.1
+                    v1.7.2
                   </span>
                 </div>
               </div>
